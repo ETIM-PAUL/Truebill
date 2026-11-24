@@ -1,0 +1,35 @@
+# --- Planning docs and anything written as documentation by the assistant ---
+TrueBill*Spec*.md
+TrueBill*Plan*.md
+docs/
+notes/
+PLAN*.md
+*.plan.md
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.key
+*.mnemonic
+
+# --- Node / TS ---
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+coverage/
+.pnpm-store/
+
+# --- Foundry ---
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+contracts/lib/
+
+# --- OS / editor ---
+.DS_Store
+.idea/
+.vscode/
+*.log

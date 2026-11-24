@@ -1,0 +1,25 @@
+{
+  "name": "truebill",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Invoices humans and AI agents can trust: signed, encrypted and anchored on QoreChain.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "contracts:build": "cd contracts && forge build",
+    "contracts:test": "cd contracts && forge test -vvv"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "keccak",
+      "bufferutil",
+      "utf-8-validate"
+    ]
+  }
+}

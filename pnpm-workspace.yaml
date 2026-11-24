@@ -1,0 +1,16 @@
+packages:
+  - app
+  - agent
+  - packages/*
+
+allowBuilds:
+  esbuild: true
+  keccak: true
+  bufferutil: true
+  utf-8-validate: true
+
+onlyBuiltDependencies:
+  - esbuild
+  - keccak
+  - bufferutil
+  - utf-8-validate

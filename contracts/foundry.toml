@@ -1,0 +1,21 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+test = "test"
+script = "script"
+solc_version = "0.8.24"
+evm_version = "shanghai"
+optimizer = true
+optimizer_runs = 200
+
+[fuzz]
+runs = 512
+
+[invariant]
+runs = 256
+depth = 64
+
+# QoreChain testnet (chain id 9800). Override with env vars when deploying.
+[rpc_endpoints]
+qore_testnet = "https://evm-testnet.qore.host"
