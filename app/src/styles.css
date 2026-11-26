@@ -49,3 +49,7 @@ code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
 .tabs button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .success { text-align: center; padding: 8px 0; }
 .success .big { font-size: 1.3rem; font-weight: 800; color: var(--ok); }
+
+.line { display: grid; grid-template-columns: 1fr 70px 110px auto; gap: 8px; margin-top: 8px; }
+@media (max-width: 560px) { .line { grid-template-columns: 1fr 1fr; } .line input:first-child { grid-column: 1 / -1; } }
+.tabs { margin-bottom: 0; }
