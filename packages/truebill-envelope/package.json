@@ -7,8 +7,14 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./network": { "types": "./dist/network.d.ts", "import": "./dist/network.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./network": {
+      "types": "./dist/network.d.ts",
+      "import": "./dist/network.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -18,7 +24,8 @@
   },
   "dependencies": {
     "@qorechain/pqc": "0.2.3",
-    "@qorechain/qoreseal": "0.1.0"
+    "@qorechain/qoreseal": "0.1.0",
+    "@scure/bip39": "2.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

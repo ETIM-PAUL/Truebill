@@ -388,3 +388,30 @@ contract BusinessRegistryTest is Test {
         emit log_named_uint("register gas (mock verifier)", g - gasleft());
     }
 }
+
+/// Cross-language golden vectors: the SAME constants are asserted in app/src/lib/binding.test.ts
+/// (computed independently with `cast`). If either side drifts, every registration would revert.
+contract BusinessRegistryGoldenTest is Test {
+    function test_goldenDigests() public {
+        address registry = 0x5555555555555555555555555555555555555555;
+        MockPQCVerifier mock = new MockPQCVerifier();
+        deployCodeTo("BusinessRegistry.sol", abi.encode(address(mock), address(0xA7)), registry);
+        vm.chainId(9800);
+
+        bytes memory kem = new bytes(1568);
+        for (uint256 i; i < 1568; i++) {
+            kem[i] = bytes1(uint8(i));
+        }
+        address acct = 0x1111111111111111111111111111111111111111;
+        address payout = 0x3333333333333333333333333333333333333333;
+
+        assertEq(
+            BusinessRegistry(registry).registerDigest(acct, "Acme Supplies", kem, payout, 0),
+            0x010a1c3ed27062106b1622f2214662e85c262d0a53b37bccb85cf43ce074c027
+        );
+        assertEq(
+            BusinessRegistry(registry).rotateDigest(acct, kem, 1),
+            0x590f87a09c560c1e5e9d37eb9cdf33728052205a39b66fc586fc94bff8112ddd
+        );
+    }
+}

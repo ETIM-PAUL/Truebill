@@ -178,6 +178,11 @@ contract BusinessRegistry {
         hasPendingPayoutChange = business.effectiveAt != 0;
     }
 
+    /// @notice The registered ML-DSA-87 public key; empty if not registered.
+    function mldsaKeyOf(address account) external view returns (bytes memory) {
+        return _businesses[account].mldsaPubKey;
+    }
+
     /// @notice Current payout address; zero if not registered. Payment code
     /// must read this and nothing else (see InvoiceAnchor, Phase 8).
     function payoutOf(address account) external view returns (address) {
