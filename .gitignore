@@ -41,3 +41,5 @@ agent/policy.json
 
 # deploy toolkit: generated accounts hold PRIVATE keys
 deploy/.seed/
+deploy/deployments/local.json
+deploy/deployments/ADDRESSES.local.md

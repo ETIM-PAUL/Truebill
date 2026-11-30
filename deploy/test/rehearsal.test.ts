@@ -19,7 +19,7 @@ import { MemoryState } from "../../agent/src/state";
 import { generateAccounts, type SeedAccounts } from "../src/accounts";
 import { deployContracts, evmWallet, OUT_DIR, type Deployment } from "../src/deploy";
 import { NETWORKS, chainOf, publicClientOf, type Net } from "../src/network";
-import { renderAddresses } from "../src/report";
+import { patchReadme, renderAddresses } from "../src/report";
 import { fundCustomerLocal, seedBusinesses, sendDemoInvoice, type SeedCtx } from "../src/seed";
 
 const have = (() => {
@@ -112,6 +112,12 @@ describe.skipIf(!have)("deploy + seed runbook on a local chain", () => {
     expect(await bal(accounts.scammer.evm)).toBe(before.scam);
     expect(await bal(accounts.customer.evm)).toBe(before.customer - 25_000_000n);
   }, 240_000);
+
+  it("patchReadme replaces only the marked block", () => {
+    const readme = "intro\n<!-- ADDRESSES:START -->\nold\n<!-- ADDRESSES:END -->\noutro";
+    expect(patchReadme(readme, "NEW")).toBe("intro\n<!-- ADDRESSES:START -->\nNEW\n<!-- ADDRESSES:END -->\noutro");
+    expect(patchReadme("no markers", "NEW")).toBeNull();
+  });
 
   it("the address list for the README contains no secrets and every address", () => {
     const md = renderAddresses({ ...net, explorer: "https://explore.qore.network" }, accounts, dep);

@@ -39,11 +39,29 @@ export function renderAddresses(net: Net, a: SeedAccounts, d: Deployment): strin
   return lines.join("\n");
 }
 
-export function writeAddresses(net: Net, a: SeedAccounts, d: Deployment): string {
+const START = "<!-- ADDRESSES:START -->";
+const END = "<!-- ADDRESSES:END -->";
+
+/** Replaces the block between the ADDRESSES markers in a README. Returns null when the markers are absent. */
+export function patchReadme(readme: string, block: string): string | null {
+  const i = readme.indexOf(START), j = readme.indexOf(END);
+  if (i < 0 || j < i) return null;
+  return `${readme.slice(0, i + START.length)}\n${block.trim()}\n${readme.slice(j)}`;
+}
+
+export function writeAddresses(net: Net, a: SeedAccounts, d: Deployment, patch = false): { file: string; readmePatched: boolean } {
   fs.mkdirSync(DEPLOYMENTS_DIR, { recursive: true });
-  const f = path.join(DEPLOYMENTS_DIR, `ADDRESSES.${net.name}.md`);
-  fs.writeFileSync(f, renderAddresses(net, a, d));
-  return f;
+  const file = path.join(DEPLOYMENTS_DIR, `ADDRESSES.${net.name}.md`);
+  const md = renderAddresses(net, a, d);
+  fs.writeFileSync(file, md);
+  let readmePatched = false;
+  if (patch) {
+    if (d.verifierKind !== "precompile") throw new Error("Refusing to put a local/test deployment into the README.");
+    const rf = path.join(ROOT, "README.md");
+    const patched = fs.existsSync(rf) ? patchReadme(fs.readFileSync(rf, "utf8"), md.replace(/^## .*\n/, "")) : null;
+    if (patched) { fs.writeFileSync(rf, patched); readmePatched = true; }
+  }
+  return { file, readmePatched };
 }
 
 export interface EnvOptions { storeUrl: string; force?: boolean; anthropicKey?: string }

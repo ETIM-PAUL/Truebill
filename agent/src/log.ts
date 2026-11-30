@@ -31,7 +31,7 @@ export class JsonlLog implements DecisionLog {
   }
   append(entry: DecisionEntry): void {
     fs.appendFileSync(this.file, JSON.stringify(entry) + "\n");
-    const who = entry.issuerName ?? entry.issuer ?? "unknown sender";
+    const who = entry.issuerName ? (entry.action === "REJECT" ? `a sender claiming to be ${entry.issuerName}` : entry.issuerName) : entry.issuer ?? "unknown sender";
     this.echo(`[${entry.ts}] ${entry.action} ${entry.invoiceId ?? entry.key} from ${who} ${entry.total ? entry.total + " " + (entry.currency ?? "") : ""}: ${entry.explanation?.text ?? entry.reasons.join(" | ")}${entry.txHash ? ` (tx ${entry.txHash})` : ""}`);
   }
 }

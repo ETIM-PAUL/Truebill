@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { viemChainReader } from "truebill-verify/viem";
@@ -8,6 +9,10 @@ import { FilePolicy } from "./policy.js";
 import { loadConfig } from "./config.js";
 import { JsonlLog } from "./log.js";
 import { FileState } from "./state.js";
+
+// agent/.env is read here (real environment variables win). Node >= 20.12.
+const envFile = process.env.ENV_FILE ?? ".env";
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === "function") process.loadEnvFile(envFile);
 
 const cfg = loadConfig();
 const chain = defineChain({ id: cfg.chainId, name: "QoreChain testnet", nativeCurrency: { name: "QOR", symbol: "QOR", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } });

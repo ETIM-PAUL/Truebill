@@ -1,10 +1,11 @@
 import { fmtQor, fmtUsd, accountStatus, whatsMissing } from "./chain.js";
 import { ROLES, generateAccounts, loadAccounts, publicSummary, saveAccounts } from "./accounts.js";
 import { deployContracts, loadDeployment, smokeTestVerifier } from "./deploy.js";
-import { NETWORKS, explorerAddress, explorerTx, publicClientOf, type NetworkName } from "./network.js";
+import { createTestClient, http, parseEther, type Address } from "viem";
+import { NETWORKS, chainOf, explorerAddress, explorerTx, publicClientOf, type NetworkName } from "./network.js";
 import { prepareAccount } from "./native.js";
 import { writeAddresses, writeEnvFiles } from "./report.js";
-import { sendDemoInvoice, seedBusinesses, type InvoiceKind } from "./seed.js";
+import { fundCustomerLocal, sendDemoInvoice, seedBusinesses, type InvoiceKind } from "./seed.js";
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flag = (name: string) => rest.includes(`--${name}`);
@@ -25,7 +26,8 @@ const HELP = `TrueBill deploy toolkit
   deploy                Deploy PrecompileVerifier, BusinessRegistry, InvoiceAnchor; prove the verifier against the real precompile.
   seed                  Register Acme Supplies, the customer and the look-alike scammer on chain.
   invoice <kind> [--amount 25.00]   Send a demo invoice to the customer: genuine | scam | tampered. Needs --store-url.
-  addresses             Write deploy/deployments/ADDRESSES.<network>.md for the README.
+  addresses [--readme]  Write deploy/deployments/ADDRESSES.<network>.md; with --readme also fill the address block in README.md (testnet only).
+  fund                  LOCAL ONLY: give the demo accounts native balance on an anvil chain (stands in for the faucet).
   env [--force]         Write app/.env and agent/.env from the deployment (agent/.env holds secrets; gitignored).
 `;
 
@@ -44,6 +46,14 @@ async function main() {
   }
 
   const accounts = await loadAccounts(networkName);
+
+  if (cmd === "fund") {
+    if (net.name !== "local") throw new Error("`fund` is for the local anvil chain only. On testnet, claim from the faucet.");
+    const t = createTestClient({ chain: chainOf(net), mode: "anvil", transport: http(net.rpc) });
+    for (const r of ROLES) await t.setBalance({ address: accounts[r].evm as Address, value: parseEther("100") });
+    say("Gave every demo account 100 native tokens on the local chain.");
+    return;
+  }
 
   if (cmd === "status") {
     let ready = true;
@@ -90,6 +100,7 @@ async function main() {
 
   if (cmd === "seed") {
     const r = await seedBusinesses(ctx);
+    if (d.tokenKind === "mock-local") await fundCustomerLocal(ctx, 1_000_000_000n);
     say(`\nDone: ${Object.entries(r).map(([k, v]) => `${k} ${v.account}`).join(", ")}`);
     return;
   }
@@ -103,7 +114,8 @@ async function main() {
   }
 
   if (cmd === "addresses") {
-    say(`Wrote ${writeAddresses(net, accounts, d)}`);
+    const r = writeAddresses(net, accounts, d, flag("readme"));
+    say(`Wrote ${r.file}${flag("readme") ? (r.readmePatched ? "\nUpdated the address block in README.md" : "\nREADME.md has no ADDRESSES markers; nothing patched") : ""}`);
     return;
   }
 
