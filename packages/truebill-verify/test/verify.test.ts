@@ -59,6 +59,21 @@ describe("verifyInvoice details", () => {
   });
 });
 
+describe("inconclusive marks read errors, not verdicts", () => {
+  const run = async (name: string) => {
+    const sc = scenarios().find((x) => x.name.startsWith(name))!;
+    const r = await verifyInvoice({ invoice: sc.invoice, signature: sc.signature, openerAddress: sc.opener, chain: worldReader(sc.world) });
+    return r.checks.filter((c) => c.inconclusive).map((c) => c.id);
+  };
+  it("registry unreadable -> 1, 2, 4", async () => expect(await run("registry unreadable")).toEqual([1, 2, 4]));
+  it("anchor unreadable -> 3, 6", async () => expect(await run("anchor unreadable")).toEqual([3, 6]));
+  it("a real verdict is never inconclusive (never anchored, tampered, impersonation)", async () => {
+    expect(await run("never anchored")).toEqual([]);
+    expect(await run("record differs")).toEqual([]);
+    expect(await run("signed by a different key")).toEqual([]);
+  });
+});
+
 describe("ABI fragments used by the shared adapter match the contracts", () => {
   const pick = (abi: readonly { type: string; name?: string }[], names: string[]) => abi.filter((e) => e.type === "function" && names.includes(e.name!));
   it("BusinessRegistry.getBusiness", () => expect(businessRegistryReadAbi).toEqual(pick(businessRegistryAbi, ["getBusiness"])));

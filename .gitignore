@@ -33,3 +33,7 @@ contracts/lib/
 .idea/
 .vscode/
 *.log
+
+# agent runtime output
+agent/decisions.jsonl
+agent/agent-state.json

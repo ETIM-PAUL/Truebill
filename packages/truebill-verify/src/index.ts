@@ -17,6 +17,8 @@ export interface CheckResult {
   passed: boolean;
   /** Plain-English explanation, shown to humans and logged by the agent. */
   message: string;
+  /** True when the check failed only because chain data could not be read: retry later, do not treat as a verdict. */
+  inconclusive?: boolean;
 }
 
 export interface VerifyResult {
@@ -78,7 +80,8 @@ const TITLES: Record<CheckId, string> = {
 export async function verifyInvoice(args: VerifyArgs): Promise<VerifyResult> {
   const { invoice } = args;
   const out = new Map<CheckId, CheckResult>();
-  const set = (id: CheckId, passed: boolean, message: string) => out.set(id, { id, title: TITLES[id], passed, message });
+  const set = (id: CheckId, passed: boolean, message: string, inconclusive = false) =>
+    out.set(id, { id, title: TITLES[id], passed, message, ...(inconclusive ? { inconclusive: true } : {}) });
   const context: VerifyResult["context"] = {};
 
   let hash: Uint8Array | null = null;
@@ -119,18 +122,19 @@ export async function verifyInvoice(args: VerifyArgs): Promise<VerifyResult> {
 
   // 1. Issuer registered
   if (!isEvm(invoice.issuer)) set(1, false, "The issuer's address is not one this app can look up, so the sender cannot be confirmed.");
-  else if (businessErr) set(1, false, "Could not read the business registry, so the sender cannot be confirmed. Try again.");
+  else if (businessErr) set(1, false, "Could not read the business registry, so the sender cannot be confirmed. Try again.", true);
   else if (!registered) set(1, false, "The sender is not a registered business. Anyone could have created this invoice.");
   else set(1, true, `The sender is the registered business "${business!.name}".`);
 
   // 2. Signature over the recomputed hash under the registered key
-  if (!registered || !hash) set(2, false, "The signature cannot be checked without a registered sender key.");
+  if (businessErr) set(2, false, "The signature cannot be checked because the business registry could not be read. Try again.", true);
+  else if (!registered || !hash) set(2, false, "The signature cannot be checked without a registered sender key.");
   else if (args.signature.length === 0 || !verifyInvoiceSignature({ invoiceHash: hash, signature: args.signature, issuerPublicKey: business!.mldsaPublicKey })) {
     set(2, false, "The signature does not match this invoice and the sender's registered key. It was not signed by this business, or it was altered.");
   } else set(2, true, "The invoice carries a valid quantum-safe signature from the sender's registered key.");
 
   // 3. Anchor record agrees with the invoice
-  if (anchorErr) set(3, false, "Could not read the on-chain record, so the invoice cannot be matched to it. Try again.");
+  if (anchorErr) set(3, false, "Could not read the on-chain record, so the invoice cannot be matched to it. Try again.", true);
   else if (!anchor) set(3, false, "This invoice was never recorded on chain by its sender.");
   else if (!hash || total === null) set(3, false, "The invoice is malformed.");
   else if (!same(anchor.issuer, invoice.issuer)) set(3, false, "The on-chain record belongs to a different sender.");
@@ -140,7 +144,8 @@ export async function verifyInvoice(args: VerifyArgs): Promise<VerifyResult> {
   else set(3, true, "The invoice matches the sender's on-chain record exactly: hash, amount and customer.");
 
   // 4. Payout final
-  if (!registered) set(4, false, "Payout details cannot be confirmed for an unregistered sender.");
+  if (businessErr) set(4, false, "Payout details cannot be confirmed because the business registry could not be read. Try again.", true);
+  else if (!registered) set(4, false, "Payout details cannot be confirmed for an unregistered sender.");
   else if (business!.hasPendingPayoutChange) set(4, false, "The sender has a pending change to their payout address. Do not pay until it is final.");
   else if (business!.payout === ZERO) set(4, false, "The sender has no payout address on record.");
   else set(4, true, "The sender's payout address is registered and has no pending change.");
@@ -151,7 +156,8 @@ export async function verifyInvoice(args: VerifyArgs): Promise<VerifyResult> {
   else set(5, true, "The invoice is addressed to you.");
 
   // 6. Not paid / disputed / over limit / zero
-  if (anchorErr || !anchor) set(6, false, "Payment status is unknown because the on-chain record could not be read.");
+  if (anchorErr) set(6, false, "Payment status is unknown because the on-chain record could not be read.", true);
+  else if (!anchor) set(6, false, "Payment status is unknown because the on-chain record could not be read.");
   else if (anchor.paid) set(6, false, "This invoice is already marked as paid.");
   else if (anchor.disputed) set(6, false, "This invoice has been disputed.");
   else if (total === null || total <= 0n) set(6, false, "The invoice total is not a positive amount.");

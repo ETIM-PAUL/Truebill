@@ -1,0 +1,52 @@
+import { isAddress, type Address, type Hex } from "viem";
+
+export interface AgentConfig {
+  rpcUrl: string;
+  chainId: number;
+  registry: Address;
+  anchor: Address;
+  token: Address;
+  /** EVM key the agent pays from. Use a dedicated, limited-funds testnet key. */
+  privateKey: Hex;
+  /** 24-word phrase the agent's ML-KEM key derives from (the same phrase used to register the agent's address). */
+  mnemonic: string;
+  kemIndex: number;
+  fromBlock: bigint;
+  pollSeconds: number;
+  maxTotalUnits?: bigint;
+  dryRun: boolean;
+  logFile: string;
+  stateFile: string;
+}
+
+const need = (env: Record<string, string | undefined>, k: string): string => {
+  const v = env[k];
+  if (!v) throw new Error(`Missing ${k}. See agent/.env.example.`);
+  return v;
+};
+const addr = (env: Record<string, string | undefined>, k: string): Address => {
+  const v = need(env, k);
+  if (!isAddress(v)) throw new Error(`${k} is not a valid 0x address.`);
+  return v;
+};
+
+export function loadConfig(env: Record<string, string | undefined> = process.env): AgentConfig {
+  const pk = need(env, "AGENT_PRIVATE_KEY");
+  if (!/^0x[0-9a-fA-F]{64}$/.test(pk)) throw new Error("AGENT_PRIVATE_KEY must be 0x followed by 64 hex characters.");
+  return {
+    rpcUrl: env.RPC_URL ?? "https://evm-testnet.qore.host",
+    chainId: Number(env.CHAIN_ID ?? 9800),
+    registry: addr(env, "BUSINESS_REGISTRY"),
+    anchor: addr(env, "INVOICE_ANCHOR"),
+    token: (env.PAY_TOKEN as Address | undefined) ?? "0x97143B771D34ddb9130b807b135Ae675A5a963CA",
+    privateKey: pk as Hex,
+    mnemonic: need(env, "AGENT_MNEMONIC"),
+    kemIndex: Number(env.AGENT_KEM_INDEX ?? 0),
+    fromBlock: BigInt(env.FROM_BLOCK ?? 0),
+    pollSeconds: Number(env.POLL_SECONDS ?? 15),
+    maxTotalUnits: env.MAX_TOTAL_UNITS ? BigInt(env.MAX_TOTAL_UNITS) : undefined,
+    dryRun: env.DRY_RUN === "1" || env.DRY_RUN === "true",
+    logFile: env.LOG_FILE ?? "./decisions.jsonl",
+    stateFile: env.STATE_FILE ?? "./agent-state.json",
+  };
+}

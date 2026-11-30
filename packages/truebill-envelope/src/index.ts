@@ -20,3 +20,4 @@ export {
 // Re-exported so apps do not import QoreSeal directly for key handling.
 export { generateSealKeys, sealKeysFromSeed, deriveSealKeys, type SealKeyPair } from "@qorechain/qoreseal";
 export { generateBusinessMnemonic, isValidMnemonic, deriveBusinessKeys, type BusinessKeys } from "./keys.js";
+export { sha256Hex, putEnvelope, getEnvelope } from "./store.js";
