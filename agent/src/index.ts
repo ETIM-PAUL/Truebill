@@ -1,2 +1,2 @@
-// Accounts-payable agent. Implemented in Phases 13-14.
-export {};
+// Accounts-payable agent. The loop and LLM layer are Phases 13-14.
+export { verifyIncoming, type Incoming } from "./verifyIncoming.js";

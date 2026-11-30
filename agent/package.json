@@ -10,6 +10,14 @@
     "test": "vitest run --passWithNoTests",
     "start": "node dist/index.js"
   },
-  "dependencies": { "truebill-verify": "workspace:*" },
-  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.6.3", "vitest": "^2.1.0" }
+  "dependencies": {
+    "truebill-envelope": "workspace:*",
+    "truebill-verify": "workspace:*",
+    "viem": "~2.53.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.0"
+  }
 }

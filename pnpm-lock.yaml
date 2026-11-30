@@ -10,9 +10,15 @@ importers:
 
   agent:
     dependencies:
+      truebill-envelope:
+        specifier: workspace:*
+        version: link:../packages/truebill-envelope
       truebill-verify:
         specifier: workspace:*
         version: link:../packages/truebill-verify
+      viem:
+        specifier: ~2.53.1
+        version: 2.53.1(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7)
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -158,6 +164,9 @@ importers:
       truebill-envelope:
         specifier: workspace:*
         version: link:../truebill-envelope
+      viem:
+        specifier: ~2.53.1
+        version: 2.53.1(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7)
     devDependencies:
       '@types/node':
         specifier: ^22.0.0

@@ -1,5 +1,5 @@
 import { formatAmount, newNonce, parseAmount, validateInvoice, type Invoice, type InvoiceLine } from "truebill-envelope";
-import { keccak256, stringToBytes, type Hex } from "viem";
+import { invoiceIdBytes32 } from "truebill-verify/viem";
 import { CURRENCY } from "./config";
 
 export interface DraftLine {
@@ -24,8 +24,8 @@ export function suggestInvoiceId(d = new Date(), seq = Math.floor(Math.random() 
   return `INV-${d.getUTCFullYear()}-${seq}`;
 }
 
-/** The on-chain id is the keccak256 of the human invoice id (scoped to the issuer by the contract). */
-export const invoiceIdBytes32 = (invoiceId: string): Hex => keccak256(stringToBytes(invoiceId));
+/** The on-chain id is the keccak256 of the human invoice id (scoped to the issuer by the contract). Shared with the verifier. */
+export { invoiceIdBytes32 };
 
 /** Total in micro-units (6 dp) from draft lines, or null while any line is incomplete/invalid. */
 export function draftTotal(lines: DraftLine[]): bigint | null {

@@ -10,6 +10,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./viem": {
+      "types": "./dist/viem.d.ts",
+      "import": "./dist/viem.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "scripts": {
@@ -23,6 +31,7 @@
     "@types/node": "^22.0.0"
   },
   "dependencies": {
-    "truebill-envelope": "workspace:*"
+    "truebill-envelope": "workspace:*",
+    "viem": "~2.53.1"
   }
 }
