@@ -196,7 +196,7 @@ try {
   page.on("request", (r) => requests.push(r.url() + " " + (r.postData() ?? "")));
   await installFakeChain(page);
 
-  await page.goto(URL);
+  await page.goto(URL + "#/inbox");
   const connectBtn = page.getByRole("button", { name: /connect wallet/i }).first();
   const connected = page.getByText(/0x22…2222/);
   await Promise.race([connectBtn.waitFor({ timeout: 15000 }).catch(() => {}), connected.waitFor({ timeout: 15000 }).catch(() => {})]);

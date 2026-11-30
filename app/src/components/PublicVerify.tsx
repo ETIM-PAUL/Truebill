@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatAmount } from "truebill-envelope";
+import { verifyInvoice, type VerifyResult } from "truebill-verify";
+import type { Invoice } from "truebill-envelope";
+import { usePublicClient } from "wagmi";
+import { viemChainReader } from "../lib/chainReader";
+import { BUSINESS_REGISTRY, CURRENCY, EXPLORER, INVOICE_ANCHOR } from "../lib/config";
+import { MAX_FILE_BYTES, lookupPublic, parseInvoiceFile, parseLookup, publicVerdict, type PublicRecord, type PublicVerdict } from "../lib/publicVerify";
+import { ChecksList } from "./Checks";
+
+type Mode = "id" | "file";
+const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
+
+/** Query string after the route in the hash, e.g. #/verify?key=0x… */
+function hashParams(): URLSearchParams {
+  const h = window.location.hash;
+  const i = h.indexOf("?");
+  return new URLSearchParams(i >= 0 ? h.slice(i + 1) : "");
+}
+
+export function PublicVerify() {
+  const client = usePublicClient();
+  const configured = !!BUSINESS_REGISTRY && !!INVOICE_ANCHOR;
+  const initialKey = useRef(hashParams().get("key") ?? "");
+
+  const [mode, setMode] = useState<Mode>("id");
+  const [idInput, setIdInput] = useState(initialKey.current);
+  const [invoiceId, setInvoiceId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [record, setRecord] = useState<{ rec: PublicRecord | null; verdict: PublicVerdict } | null>(null);
+  const [fileText, setFileText] = useState("");
+  const [fileResult, setFileResult] = useState<{ invoice: Invoice; result: VerifyResult } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const lookup = useCallback(async (keyOrIssuer: string, id: string) => {
+    setError(null);
+    setRecord(null);
+    if (!client || !configured) return;
+    setBusy(true);
+    try {
+      const input = parseLookup(keyOrIssuer, id);
+      const rec = await lookupPublic(client as never, BUSINESS_REGISTRY!, INVOICE_ANCHOR!, input);
+      setRecord({ rec, verdict: publicVerdict(rec) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not look that up.");
+    } finally {
+      setBusy(false);
+    }
+  }, [client, configured]);
+
+  // A shared link (#/verify?key=0x…) checks itself on arrival.
+  useEffect(() => {
+    if (initialKey.current && client && configured) void lookup(initialKey.current, "");
+  }, [client, configured, lookup]);
+
+  async function checkFile(text: string) {
+    setError(null);
+    setFileResult(null);
+    if (!client || !configured) return;
+    setBusy(true);
+    try {
+      const { invoice, signature } = parseInvoiceFile(text);
+      const result = await verifyInvoice({ invoice, signature, chain: viemChainReader(client as never, BUSINESS_REGISTRY!, INVOICE_ANCHOR!) }); // no opener: public check
+      setFileResult({ invoice, result });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not check that file.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onFile(f: File | undefined) {
+    if (!f) return;
+    if (f.size > MAX_FILE_BYTES) { setError("That file is too large to be an invoice."); return; }
+    const t = await f.text();
+    setFileText(t);
+    void checkFile(t);
+  }
+
+  const link = record?.rec ? `${window.location.origin}${window.location.pathname}#/verify?key=${record.rec.key}` : "";
+
+  return (
+    <>
+      <h1>Verify an invoice</h1>
+      <p className="lede">No account, no wallet. Check whether an invoice is real before you pay it. This page only ever sees public chain data and whatever file you choose to give it.</p>
+
+      {!configured && <div className="banner bad" role="alert">Contracts are not configured. Set <code>VITE_BUSINESS_REGISTRY</code> and <code>VITE_INVOICE_ANCHOR</code> in <code>app/.env</code>.</div>}
+
+      <div className="tabs inline" role="group" aria-label="How to check">
+        <button type="button" aria-pressed={mode === "id"} onClick={() => { setMode("id"); setError(null); }}>Look up by ID</button>
+        <button type="button" aria-pressed={mode === "file"} onClick={() => { setMode("file"); setError(null); }}>Check an invoice file</button>
+      </div>
+
+      {mode === "id" ? (
+        <section className="step">
+          <label htmlFor="v-key">Invoice key, or the issuer's address</label>
+          <input id="v-key" type="text" spellCheck={false} placeholder="0x…" value={idInput} onChange={(e) => setIdInput(e.target.value)} />
+          <label htmlFor="v-id">Invoice ID (only if you entered an issuer address)</label>
+          <input id="v-id" type="text" placeholder="INV-2026-0042" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
+          <div className="row"><button className="primary" type="button" disabled={busy || !configured || !idInput.trim()} onClick={() => void lookup(idInput, invoiceId)}>{busy ? "Checking…" : "Check"}</button></div>
+          {error && <div className="banner bad" role="alert">{error}</div>}
+          {record && (
+            <div aria-live="polite">
+              <div className={`verdict ${record.verdict.tone}`} data-testid="verdict"><div className="big">{record.verdict.tone === "green" ? "✓ " : record.verdict.tone === "red" ? "✕ " : ""}{record.verdict.headline}</div><div>{record.verdict.detail}</div></div>
+              {record.rec && (
+                <>
+                  <dl className="kv">
+                    <dt>Recorded by</dt><dd>{record.rec.issuerName || "Unregistered sender"}{record.rec.issuerVerified ? " · verified business" : ""} <span className="hint mono">{short(record.rec.issuer)}</span></dd>
+                    <dt>Addressed to</dt><dd className="mono">{short(record.rec.customer)}</dd>
+                    <dt>Declared amount</dt><dd>{formatAmount(record.rec.amount)} {CURRENCY}</dd>
+                    <dt>Recorded</dt><dd>{new Date(record.rec.anchoredAt * 1000).toLocaleString()}</dd>
+                    <dt>Invoice key</dt><dd className="mono">{record.rec.key}</dd>
+                  </dl>
+                  <p className="hint">The amount and customer are declared by the sender when recording. The recipient's own check compares them with the invoice itself.</p>
+                  <div className="row">
+                    <button className="secondary" type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); }}>{copied ? "Link copied" : "Copy a link to this result"}</button>
+                    <a href={`${EXPLORER}/address/${record.rec.issuer}`} target="_blank" rel="noreferrer">Sender on the explorer</a>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="step">
+          <p className="hint" style={{ marginTop: 0 }}>Got an invoice file from the recipient (“Download verifiable copy”)? Drop it here. It is checked in your browser against the chain: nothing is uploaded anywhere.</p>
+          <label htmlFor="v-file">Choose a file</label>
+          <input id="v-file" type="file" accept="application/json,.json" onChange={(e) => void onFile(e.target.files?.[0])} />
+          <label htmlFor="v-text">…or paste its contents</label>
+          <textarea id="v-text" className="file" spellCheck={false} value={fileText} onChange={(e) => setFileText(e.target.value)} />
+          <div className="row"><button className="primary" type="button" disabled={busy || !configured || !fileText.trim()} onClick={() => void checkFile(fileText)}>{busy ? "Checking…" : "Check this file"}</button></div>
+          {error && <div className="banner bad" role="alert">{error}</div>}
+          {fileResult && <FileVerdict invoice={fileResult.invoice} result={fileResult.result} />}
+        </section>
+      )}
+    </>
+  );
+}
+
+function FileVerdict({ invoice, result }: { invoice: Invoice; result: VerifyResult }) {
+  const name = result.context.issuerName;
+  const failed = result.checks.filter((c) => !c.passed);
+  const paidOnly = !result.verified && failed.length === 1 && failed[0]!.id === 6 && result.context.paid;
+  return (
+    <div aria-live="polite">
+      {result.verified && <div className="verdict green" data-testid="verdict"><div className="big">✓ Genuine: {name}</div><div>Every check that applies passed. The sender really issued this invoice and it matches the chain.</div></div>}
+      {paidOnly && <div className="verdict grey" data-testid="verdict"><div className="big">Genuine, already paid</div><div>This is a real invoice from {name} and it has been settled.</div></div>}
+      {!result.verified && !paidOnly && <div className="verdict red" data-testid="verdict"><div className="big">✕ Do not pay</div><div>{name ? `Claims to be from ${name}, but` : "This invoice"} failed {failed.length} of the checks below.</div></div>}
+      <h3 className="sub">Checks</h3>
+      <ChecksList checks={result.checks} />
+      <h3 className="sub">What the file says</h3>
+      <dl className="kv">
+        <dt>Invoice</dt><dd>{invoice.invoiceId}</dd>
+        <dt>Claimed sender</dt><dd>{name ?? "Unregistered"} <span className="hint mono">{short(invoice.issuer)}</span></dd>
+        <dt>Total</dt><dd>{invoice.total} {invoice.currency}</dd>
+        <dt>Due</dt><dd>{invoice.dueAt.slice(0, 10)}</dd>
+      </dl>
+      <p className="hint">“Addressed to you” is not checked here: this page does not know who you are.</p>
+    </div>
+  );
+}

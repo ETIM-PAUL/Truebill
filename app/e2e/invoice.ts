@@ -143,7 +143,7 @@ function installFakeChain(page: Page, state: ChainState) {
 }
 
 async function connectAndOpenInvoiceTab(page: Page) {
-  await page.goto(URL);
+  await page.goto(URL + "#/invoice");
   const connectBtn = page.getByRole("button", { name: /connect wallet/i }).first();
   const connected = page.getByText(/0x11…1111/);
   await Promise.race([connectBtn.waitFor({ timeout: 15000 }).catch(() => {}), connected.waitFor({ timeout: 15000 }).catch(() => {})]);

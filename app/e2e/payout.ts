@@ -107,7 +107,7 @@ async function newPage() {
     const out = Array.isArray(body) ? await Promise.all(body.map(handle)) : await handle(body);
     await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(out) });
   });
-  await page.goto(URL);
+  await page.goto(URL + "#/payout");
   const connectBtn = page.getByRole("button", { name: /connect wallet/i }).first();
   const connected = page.getByText(/0x11…1111/);
   await Promise.race([connectBtn.waitFor({ timeout: 15000 }).catch(() => {}), connected.waitFor({ timeout: 15000 }).catch(() => {})]);

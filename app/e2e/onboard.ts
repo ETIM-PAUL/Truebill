@@ -132,7 +132,7 @@ async function connect(page: Page) {
   await connected.first().waitFor({ timeout: 15000 });
 }
 
-const URL = "http://localhost:4181/";
+const URL = "http://localhost:4181/#/register";
 
 try {
   // ------------------------------------------------------- no wallet: everything locked

@@ -59,6 +59,29 @@ describe("verifyInvoice details", () => {
   });
 });
 
+describe("public verification (no opener)", () => {
+  const run = async (name: string) => {
+    const sc = scenarios().find((x) => x.name.startsWith(name))!;
+    return verifyInvoice({ invoice: sc.invoice, signature: sc.signature, chain: worldReader(sc.world) });
+  };
+  it("check 5 is skipped, not failed, and a genuine invoice is verified", async () => {
+    const r = await run("genuine invoice");
+    expect(r.verified).toBe(true);
+    expect(r.checks[4]).toMatchObject({ id: 5, passed: true, skipped: true });
+    expect(r.checks.filter((c) => c.skipped)).toHaveLength(1);
+  });
+  it("it addressed-to-someone-else scenario passes publicly (nobody is 'the opener')", async () => {
+    expect((await run("addressed to someone else")).verified).toBe(true);
+  });
+  it("every other check still bites: tampered, impersonation, pending payout, paid", async () => {
+    for (const [name, failed] of [["record differs", [3]], ["signed by a different key", [2]], ["pending payout", [4]], ["already paid", [6]], ["issuer not registered", [1, 2, 4]]] as const) {
+      const r = await run(name);
+      expect(r.checks.filter((c) => !c.passed).map((c) => c.id)).toEqual(failed);
+      expect(r.verified).toBe(false);
+    }
+  });
+});
+
 describe("inconclusive marks read errors, not verdicts", () => {
   const run = async (name: string) => {
     const sc = scenarios().find((x) => x.name.startsWith(name))!;

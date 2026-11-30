@@ -11,9 +11,11 @@ import { viemChainReader } from "../lib/chainReader";
 import { erc20Abi } from "../lib/erc20";
 import { useKeys } from "../lib/keysContext";
 import { getEnvelope } from "../lib/store";
+import { ChecksList } from "./Checks";
+import { buildInvoiceFile } from "../lib/publicVerify";
 
 type Item =
-  | { state: "ok"; key: Hex; uri: string; invoice: Invoice; result: VerifyResult }
+  | { state: "ok"; key: Hex; uri: string; invoice: Invoice; signature: Uint8Array; result: VerifyResult }
   | { state: "unreadable"; key: Hex; uri: string; reason: string };
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -73,7 +75,7 @@ export function Inbox() {
       return { state: "unreadable", key, uri, reason: e instanceof Error ? e.message : "Could not open this invoice." };
     }
     const result = await verifyInvoice({ invoice, signature, openerAddress: address, chain: viemChainReader(publicClient, BUSINESS_REGISTRY, INVOICE_ANCHOR) });
-    return { state: "ok", key, uri, invoice, result };
+    return { state: "ok", key, uri, invoice, signature, result };
   }, [publicClient, keys, address]);
 
   const load = useCallback(async () => {
@@ -156,6 +158,16 @@ export function Inbox() {
   );
 }
 
+function downloadCopy(item: Extract<Item, { state: "ok" }>) {
+  const blob = new Blob([JSON.stringify(buildInvoiceFile(item.invoice, item.signature), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${item.invoice.invoiceId}.truebill.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function Badge({ r }: { r: VerifyResult }) {
   const s = displayStatus(r);
   const failedCount = r.checks.filter((c) => !c.passed).length;
@@ -232,14 +244,7 @@ function Detail({ item, account, onBack, onChanged }: {
       {status === "failed" && <div className="verdict red"><div className="big">✕ Do not pay</div><div>{name ? `Claims to be from ${name}, but` : "This invoice"} failed {result.checks.filter((c) => !c.passed).length} of 6 safety checks.</div></div>}
 
       <h3 className="sub">Safety checks</h3>
-      <ul className="checks">
-        {result.checks.map((c) => (
-          <li key={c.id} className={c.passed ? "pass" : "fail"}>
-            <span className="mark" aria-hidden>{c.passed ? "✓" : "✕"}</span>
-            <div><b>{c.title}</b><span className="sr-only">{c.passed ? " passed" : " failed"}</span><div className="hint">{c.message}</div></div>
-          </li>
-        ))}
-      </ul>
+      <ChecksList checks={result.checks} />
 
       <h3 className="sub">Invoice {invoice.invoiceId}</h3>
       <dl className="kv">
@@ -258,6 +263,11 @@ function Detail({ item, account, onBack, onChanged }: {
         <tfoot><tr><td colSpan={3}>Total</td><td><b>{invoice.total} {invoice.currency}</b></td></tr></tfoot>
       </table>
       {result.context.payout && <p className="hint">Payment goes only to the sender's registered payout address <span className="mono">{short(result.context.payout)}</span>. Invoices cannot name another.</p>}
+
+      <div className="row">
+        <button className="secondary" type="button" onClick={() => downloadCopy(item)}>Download verifiable copy</button>
+      </div>
+      <p className="hint">A file anyone can check on the public Verify page without seeing anything else. It contains this invoice, so share it only with people who should see it.</p>
 
       <div className="row">
         <button className="primary" type="button" disabled={status !== "verified" || !!busy} onClick={pay}>

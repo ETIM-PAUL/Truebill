@@ -90,3 +90,9 @@ ul.decisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px
 ul.chips { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
 ul.chips li { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 12px; }
 ul.chips button { padding: 2px 8px; border-radius: 999px; }
+ul.checks li.skip .mark { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.tabs.inline { margin: 4px 0 12px; }
+textarea.file { min-height: 160px; }
+.foot { margin-top: 32px; color: var(--muted); font-size: .85rem; text-align: center; }
+header.top .tabs { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 640px) { header.top { gap: 8px; } header.top .tabs button { padding: 8px 10px; } }

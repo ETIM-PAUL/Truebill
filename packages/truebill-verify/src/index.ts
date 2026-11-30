@@ -19,6 +19,8 @@ export interface CheckResult {
   message: string;
   /** True when the check failed only because chain data could not be read: retry later, do not treat as a verdict. */
   inconclusive?: boolean;
+  /** True when the check does not apply (public verification has no recipient). Skipped checks do not count against `verified`. */
+  skipped?: boolean;
 }
 
 export interface VerifyResult {
@@ -57,8 +59,11 @@ export interface VerifyArgs {
   invoice: Invoice;
   /** ML-DSA-87 signature from the envelope. */
   signature: Uint8Array;
-  /** The address of the person or agent opening the invoice (check 5). */
-  openerAddress: string;
+  /**
+   * The address of the person or agent opening the invoice (check 5). Omit for PUBLIC verification (someone who is
+   * not the recipient checking an invoice file): check 5 is then skipped and the other five decide the verdict.
+   */
+  openerAddress?: string;
   chain: ChainReader;
   /** Customer-set sanity limit in micro-units; invoices above it fail check 6. */
   maxTotal?: bigint;
@@ -151,7 +156,8 @@ export async function verifyInvoice(args: VerifyArgs): Promise<VerifyResult> {
   else set(4, true, "The sender's payout address is registered and has no pending change.");
 
   // 5. Addressed to the opener
-  if (!isEvm(invoice.customer) || !isEvm(args.openerAddress)) set(5, false, "Cannot compare addresses.");
+  if (args.openerAddress === undefined) out.set(5, { id: 5, title: TITLES[5], passed: true, skipped: true, message: "Not checked: public verification has no particular recipient." });
+  else if (!isEvm(invoice.customer) || !isEvm(args.openerAddress)) set(5, false, "Cannot compare addresses.");
   else if (!same(invoice.customer, args.openerAddress)) set(5, false, "This invoice is addressed to a different account than yours.");
   else set(5, true, "The invoice is addressed to you.");
 
