@@ -1,7 +1,10 @@
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { viemChainReader } from "truebill-verify/viem";
+import { createAgentApi } from "./api.js";
 import { Agent } from "./agent.js";
+import { ClaudeExplainer, templateExplainer } from "./explain.js";
+import { FilePolicy } from "./policy.js";
 import { loadConfig } from "./config.js";
 import { JsonlLog } from "./log.js";
 import { FileState } from "./state.js";
@@ -12,14 +15,31 @@ const account = privateKeyToAccount(cfg.privateKey);
 const publicClient = createPublicClient({ chain, transport: http(cfg.rpcUrl) });
 const walletClient = createWalletClient({ account, chain, transport: http(cfg.rpcUrl) });
 
+const policy = new FilePolicy(cfg.policyFile);
+const state = new FileState(cfg.stateFile);
+const explainer = cfg.anthropicApiKey ? new ClaudeExplainer({ apiKey: cfg.anthropicApiKey, model: cfg.anthropicModel }) : templateExplainer;
+
 const agent = new Agent({
   publicClient: publicClient as never, walletClient, address: account.address,
   keys: Agent.keysFromMnemonic(cfg.mnemonic, cfg.kemIndex),
   chain: viemChainReader(publicClient, cfg.registry, cfg.anchor), anchor: cfg.anchor, token: cfg.token,
-  log: new JsonlLog(cfg.logFile), state: new FileState(cfg.stateFile),
+  log: new JsonlLog(cfg.logFile), state, policy, explainer,
   fromBlock: cfg.fromBlock, maxTotal: cfg.maxTotalUnits, dryRun: cfg.dryRun,
 });
 
+if (cfg.apiToken) {
+  const api = createAgentApi({
+    token: cfg.apiToken, logFile: cfg.logFile, policy, allowOrigin: cfg.apiAllowOrigin,
+    status: () => {
+      const items = Object.values(state.load().items);
+      const count = (s: string) => items.filter((i) => i.status === s).length;
+      return { address: account.address, dryRun: cfg.dryRun, explainer: cfg.anthropicApiKey ? "claude" : "template", lastBlock: state.load().lastBlock, paid: count("PAID"), held: count("HOLD"), rejected: count("REJECTED"), skipped: count("SKIPPED") };
+    },
+  });
+  api.listen(cfg.apiPort, "127.0.0.1", () => console.log(`Dashboard API on http://127.0.0.1:${cfg.apiPort} (token required)`));
+} else {
+  console.log("AGENT_API_TOKEN not set: dashboard API is OFF.");
+}
 console.log(`TrueBill agent ${account.address}${cfg.dryRun ? " (DRY RUN: will not pay)" : ""}. Polling every ${cfg.pollSeconds}s. Ctrl+C to stop.`);
 let stop = false;
 process.on("SIGINT", () => { stop = true; });

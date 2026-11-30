@@ -6,6 +6,8 @@ export interface DecisionEntry {
   ts: string;
   key: string;
   invoiceId?: string;
+  /** Envelope address (set when the invoice itself could not be read). */
+  uri?: string;
   issuer?: string;
   issuerName?: string;
   total?: string;
@@ -14,6 +16,8 @@ export interface DecisionEntry {
   reasons: string[];
   txHash?: string;
   dryRun?: boolean;
+  /** Plain-English summary. The decision above is made by code; this only describes it. */
+  explanation?: { text: string; source: "llm" | "template" };
 }
 
 export interface DecisionLog {
@@ -28,7 +32,7 @@ export class JsonlLog implements DecisionLog {
   append(entry: DecisionEntry): void {
     fs.appendFileSync(this.file, JSON.stringify(entry) + "\n");
     const who = entry.issuerName ?? entry.issuer ?? "unknown sender";
-    this.echo(`[${entry.ts}] ${entry.action} ${entry.invoiceId ?? entry.key} from ${who} ${entry.total ? entry.total + " " + (entry.currency ?? "") : ""}: ${entry.reasons.join(" | ")}${entry.txHash ? ` (tx ${entry.txHash})` : ""}`);
+    this.echo(`[${entry.ts}] ${entry.action} ${entry.invoiceId ?? entry.key} from ${who} ${entry.total ? entry.total + " " + (entry.currency ?? "") : ""}: ${entry.explanation?.text ?? entry.reasons.join(" | ")}${entry.txHash ? ` (tx ${entry.txHash})` : ""}`);
   }
 }
 

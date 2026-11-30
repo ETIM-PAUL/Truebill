@@ -17,6 +17,14 @@ export interface AgentConfig {
   dryRun: boolean;
   logFile: string;
   stateFile: string;
+  policyFile: string;
+  /** Dashboard API. Off unless AGENT_API_TOKEN (16+ chars) is set. Binds to 127.0.0.1 only. */
+  apiToken?: string;
+  apiPort: number;
+  apiAllowOrigin?: string;
+  /** Optional: Claude writes the plain-English explanations. Without it a deterministic template is used. */
+  anthropicApiKey?: string;
+  anthropicModel?: string;
 }
 
 const need = (env: Record<string, string | undefined>, k: string): string => {
@@ -48,5 +56,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dryRun: env.DRY_RUN === "1" || env.DRY_RUN === "true",
     logFile: env.LOG_FILE ?? "./decisions.jsonl",
     stateFile: env.STATE_FILE ?? "./agent-state.json",
+    policyFile: env.POLICY_FILE ?? "./policy.json",
+    apiToken: env.AGENT_API_TOKEN || undefined,
+    apiPort: Number(env.AGENT_API_PORT ?? 8788),
+    apiAllowOrigin: env.AGENT_API_ALLOW_ORIGIN || undefined,
+    anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
+    anthropicModel: env.ANTHROPIC_MODEL || undefined,
   };
 }

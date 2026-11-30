@@ -7,6 +7,9 @@ export interface Item {
   uri: string;
   status: ItemStatus;
   attempts: number;
+  /** Set when paid: micro-units and ISO time, for the rolling daily cap. */
+  amount?: string;
+  paidAt?: string;
   /** Signature of the last logged outcome, so unchanged HOLDs are not logged every poll. */
   lastLogged?: string;
 }

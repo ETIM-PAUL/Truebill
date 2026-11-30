@@ -1,4 +1,5 @@
 import type { VerifyResult } from "truebill-verify";
+import { unitsOf, type Policy } from "./policy.js";
 
 export type Action = "PAY" | "HOLD" | "REJECT" | "SKIP";
 
@@ -22,8 +23,30 @@ const AUTHENTICITY = new Set([1, 2, 3, 5]);
  *          final), disputed, over the limit.
  *  SKIP    nothing to do: already paid.
  */
-export function decide(result: VerifyResult): Decision {
-  if (result.verified) return { action: "PAY", reasons: ["All six checks passed."] };
+export interface PolicyContext {
+  policy: Policy;
+  /** Lowercase issuer address from the (verified) invoice. */
+  issuer: string;
+  totalUnits: bigint;
+  /** Already paid out in the last 24 hours, in micro-units. */
+  spentTodayUnits: bigint;
+}
+
+/** The human's limits, applied only to an invoice that already passed all six checks. */
+function applyPolicy(result: VerifyResult, ctx: PolicyContext): Decision {
+  const name = result.context.issuerName ?? ctx.issuer;
+  if (ctx.policy.requireAllowlist && !ctx.policy.allowlist.includes(ctx.issuer.toLowerCase())) {
+    return { action: "HOLD", reasons: [`${name} is a genuine registered sender, but it is not on your approved list. Approve the sender to let the agent pay it.`] };
+  }
+  const daily = unitsOf(ctx.policy.dailyCap);
+  if (daily !== undefined && ctx.spentTodayUnits + ctx.totalUnits > daily) {
+    return { action: "HOLD", reasons: [`Paying this would take today's total above your daily cap of ${ctx.policy.dailyCap}. It will be retried when earlier payments are more than 24 hours old, or raise the cap.`] };
+  }
+  return { action: "PAY", reasons: ["All six checks passed and it is within your limits."] };
+}
+
+export function decide(result: VerifyResult, ctx?: PolicyContext): Decision {
+  if (result.verified) return ctx ? applyPolicy(result, ctx) : { action: "PAY", reasons: ["All six checks passed."] };
   const failed = result.checks.filter((c) => !c.passed);
 
   const real = failed.filter((c) => !c.inconclusive && AUTHENTICITY.has(c.id));

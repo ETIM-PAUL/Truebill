@@ -33,3 +33,6 @@ export const PAY_TOKEN: Address = addr(import.meta.env.VITE_PAY_TOKEN as string 
 export const ANCHOR_FROM_BLOCK: bigint = (() => {
   try { return BigInt((import.meta.env.VITE_ANCHOR_FROM_BLOCK as string | undefined) || "0"); } catch { return 0n; }
 })();
+
+/** The agent's local dashboard API (agent/src/api.ts). Override with VITE_AGENT_URL. */
+export const AGENT_URL: string = ((import.meta.env.VITE_AGENT_URL as string | undefined) ?? "http://127.0.0.1:8788").replace(/\/+$/, "");

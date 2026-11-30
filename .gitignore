@@ -37,3 +37,4 @@ contracts/lib/
 # agent runtime output
 agent/decisions.jsonl
 agent/agent-state.json
+agent/policy.json

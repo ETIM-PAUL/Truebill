@@ -4,6 +4,8 @@ import { type Address, type Hex, type PublicClient, type WalletClient } from "vi
 import { invoiceAnchorAgentAbi } from "./abi.js";
 import { classifyEnvelopeProblem, decide, type Decision } from "./decide.js";
 import type { DecisionEntry, DecisionLog } from "./log.js";
+import { templateExplainer, type ExplainInput, type Explainer } from "./explain.js";
+import { DEFAULT_POLICY, unitsOf, type PolicyStore } from "./policy.js";
 import type { Item, StateStore } from "./state.js";
 
 const erc20Abi = [
@@ -28,8 +30,12 @@ export interface AgentDeps {
   fromBlock?: bigint;
   /** Log scan window per request, for RPC providers that cap ranges. */
   blockChunk?: bigint;
-  /** Optional per-invoice cap in micro-units (richer policy arrives in Phase 14). */
+  /** Optional hard per-invoice cap in micro-units (the policy's maxPerInvoice may lower it further). */
   maxTotal?: bigint;
+  /** The human's limits (allowlist, caps). Read every poll. Default: no extra limits. */
+  policy?: PolicyStore;
+  /** Writes the plain-English explanation of each decision. Default: deterministic template. */
+  explainer?: Explainer;
   /** Decide and log, but never send a payment. */
   dryRun?: boolean;
   /** Fetch override (tests). */
@@ -94,13 +100,36 @@ export class Agent {
     return summary;
   }
 
-  private record(item: Item, decision: Decision, extra: Partial<DecisionEntry>, status: Item["status"]) {
+  private async record(item: Item, decision: Decision, extra: Partial<DecisionEntry>, status: Item["status"], ctx?: { invoice?: Invoice; result?: VerifyResult }) {
     item.status = status;
     item.attempts++;
     const sig = `${decision.action}|${decision.reasons.join("|")}|${extra.txHash ?? ""}`;
     if (item.lastLogged === sig) return; // an unchanged HOLD is not logged on every poll
     item.lastLogged = sig;
-    this.d.log.append({ ts: (this.d.now?.() ?? new Date()).toISOString(), key: item.key, action: decision.action, reasons: decision.reasons, dryRun: this.d.dryRun || undefined, ...extra });
+    const input: ExplainInput = {
+      action: decision.action, reasons: decision.reasons,
+      checks: ctx?.result?.checks.map((c) => ({ id: c.id, title: c.title, passed: c.passed, message: c.message })),
+      invoice: ctx?.invoice && { claimedIssuer: ctx.invoice.issuer, registeredName: ctx.result?.context.issuerName, total: ctx.invoice.total, currency: ctx.invoice.currency, dueAt: ctx.invoice.dueAt, lines: ctx.invoice.lines, memo: ctx.invoice.memo },
+    };
+    // The decision is already final; the explainer only describes it and can never change it.
+    const explanation = await (this.d.explainer ?? templateExplainer).explain(input).catch(() => templateExplainer.explain(input));
+    this.d.log.append({ ts: (this.d.now?.() ?? new Date()).toISOString(), key: item.key, action: decision.action, reasons: decision.reasons, explanation, dryRun: this.d.dryRun || undefined, ...extra });
+  }
+
+  /** Rolling 24h total of what this agent has paid, in micro-units. */
+  private spentToday(): bigint {
+    const cutoff = (this.d.now?.() ?? new Date()).getTime() - 24 * 3600 * 1000;
+    let sum = 0n;
+    for (const it of Object.values(this.d.state.load().items)) {
+      if (it.status === "PAID" && it.amount && it.paidAt && Date.parse(it.paidAt) >= cutoff) sum += BigInt(it.amount);
+    }
+    return sum;
+  }
+
+  private effectiveMax(): bigint | undefined {
+    const fromPolicy = unitsOf((this.d.policy?.get() ?? DEFAULT_POLICY).maxPerInvoice);
+    const hard = this.d.maxTotal;
+    return fromPolicy !== undefined && (hard === undefined || fromPolicy < hard) ? fromPolicy : hard;
   }
 
   private async verify(item: Item): Promise<{ invoice: Invoice; result: VerifyResult } | { decision: Decision; terminal: boolean }> {
@@ -117,7 +146,7 @@ export class Agent {
       const action = classifyEnvelopeProblem(msg);
       return { decision: { action, reasons: [action === "HOLD" ? `Could not fetch the invoice yet: ${msg}` : `Invoice envelope is unusable: ${msg}`] }, terminal: action === "REJECT" };
     }
-    const result = await verifyInvoice({ invoice, signature, openerAddress: d.address, chain: d.chain, maxTotal: d.maxTotal });
+    const result = await verifyInvoice({ invoice, signature, openerAddress: d.address, chain: d.chain, maxTotal: this.effectiveMax() });
     return { invoice, result };
   }
 
@@ -125,34 +154,37 @@ export class Agent {
     const d = this.d;
     const v = await this.verify(item);
     if ("decision" in v) {
-      this.record(item, v.decision, {}, v.decision.action === "SKIP" ? "SKIPPED" : v.decision.action === "REJECT" ? "REJECTED" : "HOLD");
+      await this.record(item, v.decision, { uri: item.uri }, v.decision.action === "SKIP" ? "SKIPPED" : v.decision.action === "REJECT" ? "REJECTED" : "HOLD");
       return;
     }
     const { invoice, result } = v;
     const base: Partial<DecisionEntry> = { invoiceId: invoice.invoiceId, issuer: invoice.issuer, issuerName: result.context.issuerName, total: invoice.total, currency: invoice.currency };
-    let decision = decide(result);
+    const policyCtx = () => ({ policy: this.d.policy?.get() ?? DEFAULT_POLICY, issuer: invoice.issuer.toLowerCase(), totalUnits: parseAmount(invoice.total, "total"), spentTodayUnits: this.spentToday() });
+    let decision = decide(result, policyCtx());
 
     if (decision.action === "PAY") {
       // Re-verify immediately before sending: never pay on a stale reading.
       const again = await this.verify(item);
       if ("decision" in again || !again.result.verified) {
-        decision = "decision" in again ? again.decision : decide(again.result);
+        decision = "decision" in again ? again.decision : decide(again.result, policyCtx());
       } else if (d.dryRun) {
-        this.record(item, { action: "PAY", reasons: ["All six checks passed (dry run: no payment sent)."] }, base, "HOLD");
+        await this.record(item, { action: "PAY", reasons: ["All six checks passed (dry run: no payment sent)."] }, base, "HOLD", { invoice, result });
         return;
       } else {
         try {
           const txHash = await this.pay(item, invoice);
-          this.record(item, { action: "PAY", reasons: ["All six checks passed; paid to the registry payout address."] }, { ...base, txHash }, "PAID");
+          item.amount = parseAmount(invoice.total, "total").toString();
+          item.paidAt = (d.now?.() ?? new Date()).toISOString();
+          await this.record(item, { action: "PAY", reasons: ["All six checks passed; paid to the registry payout address."] }, { ...base, txHash }, "PAID", { invoice, result });
         } catch (e) {
-          this.record(item, { action: "HOLD", reasons: [`Payment not completed: ${e instanceof Error ? e.message : String(e)}`] }, base, "HOLD");
+          await this.record(item, { action: "HOLD", reasons: [`Payment not completed: ${e instanceof Error ? e.message : String(e)}`] }, base, "HOLD", { invoice, result });
         }
         return;
       }
     }
 
     const status = decision.action === "REJECT" ? "REJECTED" : decision.action === "SKIP" ? "SKIPPED" : "HOLD";
-    this.record(item, decision, base, status);
+    await this.record(item, decision, base, status, { invoice, result });
   }
 
   /** approve (exact amount, only if needed) then pay(key). Funds can only go to the registry payout; there is no address argument. */
