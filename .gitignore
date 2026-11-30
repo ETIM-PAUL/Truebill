@@ -38,3 +38,6 @@ contracts/lib/
 agent/decisions.jsonl
 agent/agent-state.json
 agent/policy.json
+
+# deploy toolkit: generated accounts hold PRIVATE keys
+deploy/.seed/
