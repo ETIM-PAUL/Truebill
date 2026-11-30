@@ -24,7 +24,7 @@ const agent = new Agent({
   keys: Agent.keysFromMnemonic(cfg.mnemonic, cfg.kemIndex),
   chain: viemChainReader(publicClient, cfg.registry, cfg.anchor), anchor: cfg.anchor, token: cfg.token,
   log: new JsonlLog(cfg.logFile), state, policy, explainer,
-  fromBlock: cfg.fromBlock, maxTotal: cfg.maxTotalUnits, dryRun: cfg.dryRun,
+  allowedStoreOrigins: cfg.storeOrigins, fromBlock: cfg.fromBlock, maxTotal: cfg.maxTotalUnits, dryRun: cfg.dryRun,
 });
 
 if (cfg.apiToken) {

@@ -19,8 +19,9 @@ contract PrecompileVerifier is IPQCVerifier {
         view
         returns (bool valid)
     {
-        (bool ok, bytes memory ret) =
-            PQC_VERIFY.staticcall(abi.encodeWithSignature("pqcVerify(bytes,bytes,bytes)", pubkey, signature, message));
+        (bool ok, bytes memory ret) = PQC_VERIFY.staticcall(
+            abi.encodeWithSignature("pqcVerify(bytes,bytes,bytes)", pubkey, signature, message)
+        );
         if (!ok || ret.length != 32) return false;
         return abi.decode(ret, (uint256)) == 1;
     }

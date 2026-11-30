@@ -24,6 +24,29 @@ afterAll(() => {
 
 const put = (h: string, body: Uint8Array | string) => fetch(`${base}/e/${h}`, { method: "PUT", body: body as BodyInit });
 
+describe("truebill-store quota", () => {
+  it("refuses new envelopes once the total cap is reached, but still accepts repeats of stored ones", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "tb-store-q-"));
+    const srv = createStore({ dir: d, maxBytes: 1024, maxTotalBytes: 100 });
+    await new Promise<void>((r) => srv.listen(0, r));
+    const b = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const a1 = new Uint8Array(60).fill(1), a2 = new Uint8Array(60).fill(2);
+    const p = (x: Uint8Array) => fetch(`${b}/e/${sha(x)}`, { method: "PUT", body: x as BodyInit });
+    expect((await p(a1)).status).toBe(201);
+    expect((await p(a2)).status).toBe(507);
+    expect((await fetch(`${b}/e/${sha(a2)}`)).status).toBe(404);
+    expect((await p(a1)).status).toBe(201); // idempotent repeat costs nothing
+    srv.close();
+    // the cap survives a restart (existing files are counted)
+    const srv2 = createStore({ dir: d, maxBytes: 1024, maxTotalBytes: 100 });
+    await new Promise<void>((r) => srv2.listen(0, r));
+    const b2 = `http://127.0.0.1:${(srv2.address() as AddressInfo).port}`;
+    expect((await fetch(`${b2}/e/${sha(a2)}`, { method: "PUT", body: a2 as BodyInit })).status).toBe(507);
+    srv2.close();
+    fs.rmSync(d, { recursive: true, force: true });
+  });
+});
+
 describe("truebill-store", () => {
   it("stores and returns bytes by their sha256", async () => {
     const b = new Uint8Array([1, 2, 3, 250]);

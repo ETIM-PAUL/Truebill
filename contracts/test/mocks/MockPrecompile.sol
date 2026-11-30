@@ -32,16 +32,29 @@ contract BrokenPrecompile {
         uint8 m = mode;
         if (m == 1) revert("boom");
         if (m == 2) {
-            assembly { mstore(0, 1) return(31, 1) }
+            assembly {
+                mstore(0, 1)
+                return(31, 1)
+            }
         }
         if (m == 3) {
-            assembly { mstore(0, 1) mstore(32, 1) return(0, 64) }
+            assembly {
+                mstore(0, 1)
+                mstore(32, 1)
+                return(0, 64)
+            }
         }
         if (m == 4) {
-            assembly { mstore(0, 2) return(0, 32) }
+            assembly {
+                mstore(0, 2)
+                return(0, 32)
+            }
         }
         if (m == 5) {
-            assembly { mstore(0, 1) return(0, 32) }
+            assembly {
+                mstore(0, 1)
+                return(0, 32)
+            }
         }
         // m == 0: success with empty return data, like an inactive address
     }

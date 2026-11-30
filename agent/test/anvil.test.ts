@@ -22,6 +22,7 @@ import { MemoryLog } from "../src/log";
 import { MemoryState } from "../src/state";
 import { MemoryPolicy } from "../src/policy";
 import { ClaudeExplainer } from "../src/explain";
+import nodeHttp from "node:http";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, "../../contracts/out");
@@ -125,7 +126,7 @@ describe.skipIf(!have)("agent loop on a real chain", () => {
     log = new MemoryLog();
     agent = new Agent({
       publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
-      chain: viemChainReader(pub as never, registry, anchor), anchor, token, log, state: new MemoryState(), blockChunk: 50n,
+      chain: viemChainReader(pub as never, registry, anchor), anchor, token, log, state: new MemoryState(), blockChunk: 50n, allowedStoreOrigins: [STORE],
       policy, explainer: new ClaudeExplainer({ apiKey: "test", fetchFn: fakeClaude }),
     });
   }, 120_000);
@@ -302,7 +303,7 @@ describe.skipIf(!have)("agent loop on a real chain", () => {
     const dryLog = new MemoryLog();
     const dry = new Agent({
       publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
-      chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: dryLog, state: new MemoryState(), blockChunk: 50n, dryRun: true,
+      chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: dryLog, state: new MemoryState(), blockChunk: 50n, dryRun: true, allowedStoreOrigins: [STORE],
       fromBlock: (await pub.getBlockNumber()),
     });
     const inv = invoice(acme.address, "15");
@@ -315,4 +316,80 @@ describe.skipIf(!have)("agent loop on a real chain", () => {
     expect(await bal(agentAcct.address)).toBe(before);
     await agent.runOnce(); // clean up: the real agent pays it
   }, 120_000);
+
+  describe("hostile input from the chain", () => {
+    const mkAgent = async (o: { fetchFn?: typeof fetch; now?: () => Date; maxPerPoll?: number; pol?: MemoryPolicy } = {}) => {
+      const l = new MemoryLog();
+      const a = new Agent({
+        publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
+        chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: l, state: new MemoryState(), blockChunk: 50n,
+        allowedStoreOrigins: [STORE], fromBlock: await pub.getBlockNumber({ cacheTime: 0 }) + 1n, fetchFn: o.fetchFn, now: o.now, maxPerPoll: o.maxPerPoll, policy: o.pol,
+      });
+      return { a, l };
+    };
+
+    it("never makes a request to an address an attacker put in the invoice (SSRF), and rejects it", async () => {
+      let hits = 0;
+      const victim = nodeHttp.createServer((_q, r) => { hits++; r.end("x"); });
+      await new Promise<void>((r) => victim.listen(0, "127.0.0.1", r));
+      const vport = (victim.address() as AddressInfo).port;
+      const { a, l } = await mkAgent();
+      const inv = invoice(acme.address, "5");
+      const key = await supplierSend(1, acmeKeys, inv, { uri: `http://127.0.0.1:${vport}/e/${"cd".repeat(32)}` });
+      await a.runOnce();
+      victim.close();
+      expect(hits).toBe(0);
+      expect(l.entries.find((e) => e.key === key)).toMatchObject({ action: "REJECT" });
+      expect(l.entries.find((e) => e.key === key)!.reasons.join(" ")).toMatch(/not a trusted store/);
+    }, 120_000);
+
+    it("a failing store is retried with backoff, not on every poll, then given up on", async () => {
+      let fetches = 0;
+      const counting = ((u: string, i?: RequestInit) => { fetches++; return fetch(u, i); }) as typeof fetch;
+      let t = Date.now();
+      const { a, l } = await mkAgent({ fetchFn: counting, now: () => new Date(t) });
+      const inv = invoice(acme.address, "5");
+      const key = await supplierSend(1, acmeKeys, inv, { uri: `${STORE}/e/${"ef".repeat(32)}` }); // store answers 404
+      await a.runOnce();
+      expect(fetches).toBe(1);
+      await a.runOnce(); await a.runOnce();
+      expect(fetches).toBe(1); // inside the backoff window: no new request
+      t += 20_000; await a.runOnce();
+      expect(fetches).toBe(2);
+      for (let n = 0; n < 40; n++) { t += 301_000; await a.runOnce(); }
+      const e = l.entries.filter((x) => x.key === key);
+      expect(e[e.length - 1]).toMatchObject({ action: "REJECT" });
+      expect(e[e.length - 1]!.reasons.join(" ")).toMatch(/giving up/);
+      const before = fetches;
+      t += 301_000; await a.runOnce();
+      expect(fetches).toBe(before); // terminal: never fetched again
+      expect(fetches).toBeLessThanOrEqual(31);
+    }, 240_000);
+
+    it("a held invoice is re-checked from memory: re-polling never downloads it again", async () => {
+      let fetches = 0;
+      const counting = ((u: string, i?: RequestInit) => { fetches++; return fetch(u, i); }) as typeof fetch;
+      const pol = new MemoryPolicy({ requireAllowlist: true, allowlist: [] });
+      const { a, l } = await mkAgent({ fetchFn: counting, pol });
+      const inv = invoice(acme.address, "4");
+      const key = await supplierSend(1, acmeKeys, inv);
+      await a.runOnce(); await a.runOnce(); await a.runOnce();
+      expect(fetches).toBe(1);
+      expect(l.entries.filter((x) => x.key === key)).toHaveLength(1);
+      pol.set({ requireAllowlist: false, allowlist: [] });
+      const before = await bal(agentAcct.address);
+      await a.runOnce();
+      expect(fetches).toBe(1);
+      expect(await bal(agentAcct.address)).toBe(before - U(4)); // paid straight away, still without another download
+    }, 180_000);
+
+    it("a flood is processed in bounded batches per poll", async () => {
+      const { a } = await mkAgent({ maxPerPoll: 2 });
+      for (let n = 0; n < 3; n++) await supplierSend(3, scamKeys, invoice(acme.address, "1"));
+      const s1 = await a.runOnce();
+      expect(s1.rejected).toBe(2);
+      const s2 = await a.runOnce();
+      expect(s2.rejected).toBe(1);
+    }, 180_000);
+  });
 });

@@ -38,6 +38,13 @@ export interface AgentDeps {
   explainer?: Explainer;
   /** Decide and log, but never send a payment. */
   dryRun?: boolean;
+  /**
+   * Envelope stores the agent will fetch from (origins like https://store.example). REQUIRED: envelope addresses
+   * are written on chain by anyone, so without this an attacker could make the agent request arbitrary hosts.
+   */
+  allowedStoreOrigins: string[];
+  /** At most this many invoices are processed per poll, so a flood of spam cannot starve real ones. Default 50. */
+  maxPerPoll?: number;
   /** Fetch override (tests). */
   fetchFn?: typeof fetch;
   now?: () => Date;
@@ -52,8 +59,17 @@ export interface RunSummary {
   skipped: number;
 }
 
+const MAX_FETCH_FAILURES = 30;
+const BACKOFF_BASE_MS = 15_000;
+const BACKOFF_CAP_MS = 300_000;
+
 export class Agent {
-  constructor(private d: AgentDeps) {}
+  /** Opened invoices kept in memory so re-checking a HOLD costs chain reads only, never another download. */
+  private opened = new Map<string, { invoice: Invoice; signature: Uint8Array }>();
+
+  constructor(private d: AgentDeps) {
+    if (!d.allowedStoreOrigins?.length) throw new Error("allowedStoreOrigins is required (the envelope stores the agent may fetch from).");
+  }
 
   static keysFromMnemonic(mnemonic: string, kemIndex = 0): SealKeyPair {
     return deriveBusinessKeys(mnemonic, kemIndex).seal;
@@ -87,8 +103,12 @@ export class Agent {
     }
 
     const summary: RunSummary = { scannedTo: head, newInvoices, paid: 0, held: 0, rejected: 0, skipped: 0 };
-    for (const item of Object.values(st.items)) {
-      if (item.status !== "NEW" && item.status !== "HOLD") continue;
+    const nowMs = (d.now?.() ?? new Date()).getTime();
+    const due = Object.values(st.items)
+      .filter((i) => (i.status === "NEW" || i.status === "HOLD") && (!i.nextTryAt || Date.parse(i.nextTryAt) <= nowMs))
+      .sort((a, b) => a.attempts - b.attempts) // least-tried first: spam that keeps failing cannot crowd out new invoices
+      .slice(0, d.maxPerPoll ?? 50);
+    for (const item of due) {
       await this.process(item);
       d.state.save(st);
       const status = item.status as Item["status"]; // process() mutates it
@@ -136,10 +156,16 @@ export class Agent {
     const d = this.d;
     let invoice: Invoice, signature: Uint8Array;
     try {
-      const envelope = await getEnvelope(item.uri, d.fetchFn);
-      const opened = openInvoice({ envelope, keys: d.keys });
-      invoice = opened.invoice;
-      signature = opened.signature;
+      const cached = this.opened.get(item.key);
+      if (cached) {
+        ({ invoice, signature } = cached);
+      } else {
+        const envelope = await getEnvelope(item.uri, { fetchFn: d.fetchFn, allowedOrigins: d.allowedStoreOrigins });
+        const opened = openInvoice({ envelope, keys: d.keys });
+        invoice = opened.invoice;
+        signature = opened.signature;
+        this.opened.set(item.key, { invoice, signature });
+      }
     } catch (e) {
       if (e instanceof EnvelopeError && e.code === "NOT_A_RECIPIENT") return { decision: { action: "SKIP", reasons: ["Envelope was not sealed to the agent's key."] }, terminal: true };
       const msg = e instanceof Error ? e.message : String(e);
@@ -154,6 +180,16 @@ export class Agent {
     const d = this.d;
     const v = await this.verify(item);
     if ("decision" in v) {
+      if (v.decision.action === "HOLD") {
+        // A store that keeps failing is retried with growing delays, then given up on: no unbounded work per invoice.
+        item.fetchFailures = (item.fetchFailures ?? 0) + 1;
+        if (item.fetchFailures >= MAX_FETCH_FAILURES) {
+          await this.record(item, { action: "REJECT", reasons: [`The invoice could not be fetched after ${MAX_FETCH_FAILURES} attempts; giving up. Last problem: ${v.decision.reasons.join(" ")}`] }, { uri: item.uri }, "REJECTED");
+          return;
+        }
+        const delay = Math.min(BACKOFF_BASE_MS * 2 ** (item.fetchFailures - 1), BACKOFF_CAP_MS);
+        item.nextTryAt = new Date((d.now?.() ?? new Date()).getTime() + delay).toISOString();
+      }
       await this.record(item, v.decision, { uri: item.uri }, v.decision.action === "SKIP" ? "SKIPPED" : v.decision.action === "REJECT" ? "REJECTED" : "HOLD");
       return;
     }

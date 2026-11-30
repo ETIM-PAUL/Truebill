@@ -17,6 +17,8 @@ export interface AgentConfig {
   dryRun: boolean;
   logFile: string;
   stateFile: string;
+  /** Envelope stores the agent will fetch from. Required. */
+  storeOrigins: string[];
   policyFile: string;
   /** Dashboard API. Off unless AGENT_API_TOKEN (16+ chars) is set. Binds to 127.0.0.1 only. */
   apiToken?: string;
@@ -56,6 +58,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dryRun: env.DRY_RUN === "1" || env.DRY_RUN === "true",
     logFile: env.LOG_FILE ?? "./decisions.jsonl",
     stateFile: env.STATE_FILE ?? "./agent-state.json",
+    storeOrigins: need(env, "STORE_ORIGINS").split(",").map((x) => x.trim().replace(/\/+$/, "")).filter(Boolean).map((o) => { try { return new URL(o).origin; } catch { throw new Error(`STORE_ORIGINS entry "${o}" is not a URL.`); } }),
     policyFile: env.POLICY_FILE ?? "./policy.json",
     apiToken: env.AGENT_API_TOKEN || undefined,
     apiPort: Number(env.AGENT_API_PORT ?? 8788),

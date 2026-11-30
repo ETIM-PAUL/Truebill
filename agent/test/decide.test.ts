@@ -40,7 +40,7 @@ describe("classifyEnvelopeProblem", () => {
 });
 
 describe("loadConfig", () => {
-  const ok = { AGENT_PRIVATE_KEY: "0x" + "11".repeat(32), AGENT_MNEMONIC: "x", BUSINESS_REGISTRY: "0x" + "55".repeat(20), INVOICE_ANCHOR: "0x" + "66".repeat(20) };
+  const ok = { AGENT_PRIVATE_KEY: "0x" + "11".repeat(32), AGENT_MNEMONIC: "x", BUSINESS_REGISTRY: "0x" + "55".repeat(20), INVOICE_ANCHOR: "0x" + "66".repeat(20), STORE_ORIGINS: "https://store.example/, http://localhost:8787" };
   it("defaults to the QoreChain testnet and fUSD", () => {
     const c = loadConfig(ok);
     expect(c.chainId).toBe(9800);
@@ -51,6 +51,13 @@ describe("loadConfig", () => {
     expect(() => loadConfig({})).toThrow(/AGENT_PRIVATE_KEY/);
     expect(() => loadConfig({ ...ok, AGENT_PRIVATE_KEY: "0x12" })).toThrow(/64 hex/);
     expect(() => loadConfig({ ...ok, INVOICE_ANCHOR: "nope" })).toThrow(/INVOICE_ANCHOR/);
+  });
+  it("requires STORE_ORIGINS and normalises them to origins", () => {
+    const { STORE_ORIGINS, ...rest } = ok;
+    void STORE_ORIGINS;
+    expect(() => loadConfig(rest)).toThrow(/STORE_ORIGINS/);
+    expect(loadConfig(ok).storeOrigins).toEqual(["https://store.example", "http://localhost:8787"]);
+    expect(() => loadConfig({ ...ok, STORE_ORIGINS: "not a url" })).toThrow(/not a URL/);
   });
   it("reads the optional cap and dry-run flag", () => {
     const c = loadConfig({ ...ok, MAX_TOTAL_UNITS: "1000000000", DRY_RUN: "1" });

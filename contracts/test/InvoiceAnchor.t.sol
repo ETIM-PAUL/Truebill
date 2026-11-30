@@ -62,9 +62,7 @@ contract InvoiceAnchorTest is Test {
     // ------------------------------------------------------------- helpers
 
     function _deploy(address token) internal returns (InvoiceAnchor) {
-        return new InvoiceAnchor(
-            IBusinessRegistry(address(reg)), IPQCVerifier(address(mock)), IERC20Minimal(token)
-        );
+        return new InvoiceAnchor(IBusinessRegistry(address(reg)), IPQCVerifier(address(mock)), IERC20Minimal(token));
     }
 
     function _key(uint256 len, uint8 seed) internal pure returns (bytes memory k) {
@@ -352,7 +350,8 @@ contract InvoiceAnchorTest is Test {
     function test_pay_refusesWhilePayoutChangePending_thenPaysNewPayoutOnceFinal() public {
         bytes32 key = _anchor();
         address newPayout = makeAddr("newPayout");
-        bytes memory sig = _mockSign(acmeDsa, abi.encodePacked(reg.requestPayoutDigest(acme, newPayout, reg.nonces(acme))));
+        bytes memory sig =
+            _mockSign(acmeDsa, abi.encodePacked(reg.requestPayoutDigest(acme, newPayout, reg.nonces(acme))));
         vm.prank(acme);
         reg.requestPayoutChange(newPayout, sig);
 
@@ -373,7 +372,8 @@ contract InvoiceAnchorTest is Test {
     function test_pay_resumesAfterPendingChangeCancelled() public {
         bytes32 key = _anchor();
         address attackerPayout = makeAddr("attackerPayout");
-        bytes memory rs = _mockSign(acmeDsa, abi.encodePacked(reg.requestPayoutDigest(acme, attackerPayout, reg.nonces(acme))));
+        bytes memory rs =
+            _mockSign(acmeDsa, abi.encodePacked(reg.requestPayoutDigest(acme, attackerPayout, reg.nonces(acme))));
         vm.prank(acme);
         reg.requestPayoutChange(attackerPayout, rs);
         bytes memory cs = _mockSign(acmeDsa, abi.encodePacked(reg.cancelPayoutDigest(acme, reg.nonces(acme))));
@@ -383,6 +383,23 @@ contract InvoiceAnchorTest is Test {
         anchorC.pay(key);
         assertEq(usd.balanceOf(acmePayout), AMOUNT);
         assertEq(usd.balanceOf(attackerPayout), 0);
+    }
+
+    /// A customer that IS the issuer's payout address pays itself: the balance cannot move, which must not be mistaken for a short payment.
+    function test_pay_whenCustomerIsThePayoutAddress() public {
+        address selfPay = makeAddr("selfPay");
+        usd.mint(selfPay, 10_000_000);
+        vm.prank(selfPay);
+        usd.approve(address(anchorC), type(uint256).max);
+        bytes32 id = keccak256("self");
+        bytes memory sig = _sig(acmeDsa, HASH);
+        vm.prank(acme);
+        bytes32 key = anchorC.anchor(id, selfPay, HASH, AMOUNT, URI, sig);
+        vm.mockCall(address(reg), abi.encodeCall(BusinessRegistry.payoutOf, (acme)), abi.encode(selfPay));
+        vm.prank(selfPay);
+        anchorC.pay(key);
+        assertEq(uint8(anchorC.getInvoice(key).paidVia), 1);
+        assertEq(usd.balanceOf(selfPay), 10_000_000);
     }
 
     function test_pay_revertsIfRegistryHasNoPayout() public {

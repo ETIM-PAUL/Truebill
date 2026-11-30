@@ -6,7 +6,7 @@ import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "w
 import { EnvelopeError, formatAmount, openInvoice, parseAmount, type Invoice } from "truebill-envelope";
 import { verifyInvoice, type VerifyResult } from "truebill-verify";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
-import { ANCHOR_FROM_BLOCK, BUSINESS_REGISTRY, CHAIN_ID, CURRENCY, EXPLORER, INVOICE_ANCHOR, PAY_TOKEN } from "../lib/config";
+import { ANCHOR_FROM_BLOCK, BUSINESS_REGISTRY, CHAIN_ID, CURRENCY, EXPLORER, INVOICE_ANCHOR, PAY_TOKEN, TRUSTED_STORE_ORIGINS } from "../lib/config";
 import { viemChainReader } from "../lib/chainReader";
 import { erc20Abi } from "../lib/erc20";
 import { useKeys } from "../lib/keysContext";
@@ -64,7 +64,7 @@ export function Inbox() {
     if (!publicClient || !keys || !address || !INVOICE_ANCHOR || !BUSINESS_REGISTRY) return { state: "unreadable", key, uri, reason: "Not ready." };
     let invoice: Invoice, signature: Uint8Array;
     try {
-      const envelope = await getEnvelope(uri);
+      const envelope = await getEnvelope(uri, { allowedOrigins: TRUSTED_STORE_ORIGINS });
       const opened = openInvoice({ envelope, keys: keys.seal });
       invoice = opened.invoice;
       signature = opened.signature;

@@ -89,7 +89,8 @@ contract ReentrantToken is MockERC20 {
         _move(f, t, a);
         if (address(target) != address(0) && !reentered) {
             reentered = true;
-            try target.pay(key) {} catch {
+            try target.pay(key) {}
+            catch {
                 reenterBlocked = true;
             }
         }

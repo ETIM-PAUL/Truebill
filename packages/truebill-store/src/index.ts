@@ -18,6 +18,8 @@ export interface StoreOptions {
   dir: string;
   /** Reject bodies larger than this many bytes. Default 256 KiB. */
   maxBytes?: number;
+  /** Refuse new envelopes once the store holds this many bytes in total. Default 1 GiB (anyone can upload, so disk must be bounded). */
+  maxTotalBytes?: number;
   /** Value for Access-Control-Allow-Origin. Default "*" (blobs are public ciphertext). */
   allowOrigin?: string;
 }
@@ -28,7 +30,12 @@ const ROUTE = /^\/e\/([0-9a-f]{64})$/;
 export function createStore(opts: StoreOptions): http.Server {
   const max = opts.maxBytes ?? 256 * 1024;
   const origin = opts.allowOrigin ?? "*";
+  const maxTotal = opts.maxTotalBytes ?? 1024 * 1024 * 1024;
   fs.mkdirSync(opts.dir, { recursive: true });
+  let total = 0;
+  for (const f of fs.readdirSync(opts.dir)) {
+    if (HASH.test(f)) total += fs.statSync(path.join(opts.dir, f)).size;
+  }
 
   const file = (h: string) => {
     if (!HASH.test(h)) throw new Error("bad hash"); // never build a path from unchecked input
@@ -98,6 +105,8 @@ export function createStore(opts: StoreOptions): http.Server {
         if (actual !== hash) return send(400, "body does not match the sha256 in the URL");
         const target = file(hash);
         if (!fs.existsSync(target)) {
+          if (total + body.length > maxTotal) return send(507, "store is full");
+          total += body.length;
           const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
           fs.writeFileSync(tmp, body);
           fs.renameSync(tmp, target);

@@ -69,7 +69,7 @@ export const businessRegistryReadAbi = [
         "internalType": "bool"
       },
       {
-        "name": "hasPendingPayoutChange",
+        "name": "pendingPayoutChange",
         "type": "bool",
         "internalType": "bool"
       }

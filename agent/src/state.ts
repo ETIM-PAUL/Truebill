@@ -7,6 +7,9 @@ export interface Item {
   uri: string;
   status: ItemStatus;
   attempts: number;
+  /** Consecutive failures to download the envelope, and when to try again (backoff). */
+  fetchFailures?: number;
+  nextTryAt?: string;
   /** Set when paid: micro-units and ISO time, for the rolling daily cap. */
   amount?: string;
   paidAt?: string;

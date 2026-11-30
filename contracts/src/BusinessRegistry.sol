@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {IPQCVerifier} from "./interfaces/IPQCVerifier.sol";
+import {IBusinessRegistry} from "./interfaces/IBusinessRegistry.sol";
 
 /// @title BusinessRegistry
 /// @notice One on-chain identity per business: an ML-DSA-87 signing key, an
@@ -12,7 +13,7 @@ import {IPQCVerifier} from "./interfaces/IPQCVerifier.sol";
 /// registered ML-DSA key; anyone may relay it). Until finalized the current
 /// payout stays in force and `hasPendingPayoutChange` is true, which makes
 /// verifiers (and InvoiceAnchor.pay) refuse to pay.
-contract BusinessRegistry {
+contract BusinessRegistry is IBusinessRegistry {
     // ---------------------------------------------------------------- types
 
     struct Business {
@@ -234,7 +235,7 @@ contract BusinessRegistry {
 
     // ---------------------------------------------------------------- views
 
-    function isRegistered(address account) external view returns (bool) {
+    function isRegistered(address account) external view override returns (bool) {
         return _businesses[account].registeredAt != 0;
     }
 
@@ -243,27 +244,27 @@ contract BusinessRegistry {
     function getBusiness(address account)
         external
         view
-        returns (Business memory business, bool registered, bool verified, bool hasPendingPayoutChange)
+        returns (Business memory business, bool registered, bool verified, bool pendingPayoutChange)
     {
         business = _businesses[account];
         registered = business.registeredAt != 0;
         verified = business.verifiedLevel != 0;
-        hasPendingPayoutChange = business.effectiveAt != 0;
+        pendingPayoutChange = business.effectiveAt != 0;
     }
 
     /// @notice True while a payout change is waiting out its delay. Payers must not pay then.
-    function hasPendingPayoutChange(address account) external view returns (bool) {
+    function hasPendingPayoutChange(address account) external view override returns (bool) {
         return _businesses[account].effectiveAt != 0;
     }
 
     /// @notice The registered ML-DSA-87 public key; empty if not registered.
-    function mldsaKeyOf(address account) external view returns (bytes memory) {
+    function mldsaKeyOf(address account) external view override returns (bytes memory) {
         return _businesses[account].mldsaPubKey;
     }
 
     /// @notice Current payout address; zero if not registered. Payment code
     /// must read this and nothing else (see InvoiceAnchor, Phase 8).
-    function payoutOf(address account) external view returns (address) {
+    function payoutOf(address account) external view override returns (address) {
         return _businesses[account].payout;
     }
 
@@ -293,14 +294,9 @@ contract BusinessRegistry {
     }
 
     /// @notice The 32-byte message the ML-DSA-87 key signs to rotate its encryption key.
-    function rotateDigest(address account, bytes calldata newMlkemKey, uint256 nonce)
-        public
-        view
-        returns (bytes32)
-    {
-        return keccak256(
-            abi.encode(ROTATE_TYPEHASH, block.chainid, address(this), account, keccak256(newMlkemKey), nonce)
-        );
+    function rotateDigest(address account, bytes calldata newMlkemKey, uint256 nonce) public view returns (bytes32) {
+        return
+            keccak256(abi.encode(ROTATE_TYPEHASH, block.chainid, address(this), account, keccak256(newMlkemKey), nonce));
     }
 
     /// @notice The 32-byte message the ML-DSA-87 key signs to request a payout change.

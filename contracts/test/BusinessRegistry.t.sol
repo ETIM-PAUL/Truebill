@@ -266,9 +266,8 @@ contract BusinessRegistryTest is Test {
         // Another registered business cannot rotate Acme's key: msg.sender is the account.
         address other = makeAddr("other");
         bytes memory otherDsa = _key(2592, 5);
-        bytes memory rsig = mock.mockSign(
-            otherDsa, abi.encodePacked(reg.registerDigest(other, "Other", mlkemKey, other, 0))
-        );
+        bytes memory rsig =
+            mock.mockSign(otherDsa, abi.encodePacked(reg.registerDigest(other, "Other", mlkemKey, other, 0)));
         vm.prank(other);
         reg.register("Other", otherDsa, mlkemKey, other, rsig);
 
@@ -357,9 +356,8 @@ contract BusinessRegistryTest is Test {
     function testFuzz_register_roundTrip(address account, string calldata name, address payout) public {
         vm.assume(account != address(0) && payout != address(0));
         vm.assume(bytes(name).length > 0 && bytes(name).length <= 64);
-        bytes memory sig = mock.mockSign(
-            mldsaKey, abi.encodePacked(reg.registerDigest(account, name, mlkemKey, payout, 0))
-        );
+        bytes memory sig =
+            mock.mockSign(mldsaKey, abi.encodePacked(reg.registerDigest(account, name, mlkemKey, payout, 0)));
         vm.prank(account);
         reg.register(name, mldsaKey, mlkemKey, payout, sig);
         (BusinessRegistry.Business memory b, bool registered,,) = reg.getBusiness(account);

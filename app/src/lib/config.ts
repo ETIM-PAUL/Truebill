@@ -36,3 +36,12 @@ export const ANCHOR_FROM_BLOCK: bigint = (() => {
 
 /** The agent's local dashboard API (agent/src/api.ts). Override with VITE_AGENT_URL. */
 export const AGENT_URL: string = ((import.meta.env.VITE_AGENT_URL as string | undefined) ?? "http://127.0.0.1:8788").replace(/\/+$/, "");
+
+/** Stores the Inbox will download envelopes from: the configured store plus VITE_STORE_ORIGINS (comma separated). Anything else is refused. */
+export const TRUSTED_STORE_ORIGINS: string[] = (() => {
+  const out = new Set<string>();
+  const add = (u: string) => { try { out.add(new URL(u).origin); } catch { /* ignore malformed entries */ } };
+  add(STORE_URL);
+  for (const o of ((import.meta.env.VITE_STORE_ORIGINS as string | undefined) ?? "").split(",")) if (o.trim()) add(o.trim());
+  return [...out];
+})();

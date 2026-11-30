@@ -170,7 +170,8 @@ contract InvoiceAnchor {
         uint256 before = token.balanceOf(payout);
         _safeTransferFrom(msg.sender, payout, amount);
         // Reject fee-on-transfer / short-paying tokens: the issuer must receive the full amount.
-        if (token.balanceOf(payout) - before != amount) revert TransferFailed();
+        // (A customer who IS the payout address moves funds to itself: the balance cannot change, so skip the delta test.)
+        if (payout != msg.sender && token.balanceOf(payout) - before != amount) revert TransferFailed();
 
         emit InvoicePaid(key, msg.sender, payout, amount);
     }
