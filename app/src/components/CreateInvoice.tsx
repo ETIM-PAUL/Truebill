@@ -1,14 +1,15 @@
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { classifyEvmWindowRejection } from "@qorechain/evm";
 import { BaseError, ContractFunctionRevertedError, bytesToHex, type Address } from "viem";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useAccount, usePublicClient, useReadContract, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
-import { deriveBusinessKeys, formatAmount, isValidMnemonic, sealInvoice, type BusinessKeys, type Invoice } from "truebill-envelope";
+import { formatAmount, sealInvoice, type Invoice } from "truebill-envelope";
 import { businessRegistryAbi } from "../abi/businessRegistry";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
 import { fingerprint, isAddress0x } from "../lib/binding";
 import { BUSINESS_REGISTRY, CHAIN_ID, CURRENCY, EXPLORER, INVOICE_ANCHOR, STORE_URL } from "../lib/config";
 import { buildInvoice, draftTotal, invoiceIdBytes32, suggestInvoiceId, totalToUnits, type DraftLine } from "../lib/invoiceFlow";
+import { useKeys } from "../lib/keysContext";
 import { resolveCustomerKey } from "../lib/recipient";
 import { putEnvelope } from "../lib/store";
 
@@ -51,15 +52,8 @@ export function CreateInvoice() {
   });
   const registered = business.data?.[1] === true;
 
-  // ---- unlock: derive keys from the phrase and prove they are the registered ones ----
-  const [phrase, setPhrase] = useState("");
-  const [kemIndex, setKemIndex] = useState("0");
-  const words = phrase.trim().split(/\s+/).filter(Boolean);
-  const phraseOk = words.length === 24 && isValidMnemonic(phrase);
-  const keys = useMemo<BusinessKeys | null>(() => {
-    if (!phraseOk) return null;
-    try { return deriveBusinessKeys(phrase, Number(kemIndex) || 0); } catch { return null; }
-  }, [phraseOk, phrase, kemIndex]);
+  // ---- unlock: keys come from the shared session phrase and must equal the registered ones ----
+  const { phrase, setPhrase, kemIndex, setKemIndex, phraseOk, wordCount, keys } = useKeys();
   const onChain = business.data?.[0];
   const keysMatch = !!keys && !!onChain && registered
     && onChain.mldsaPubKey.toLowerCase() === bytesToHex(keys.signing.publicKey).toLowerCase()
@@ -169,7 +163,7 @@ export function CreateInvoice() {
         <label htmlFor="kemidx">Encryption key number</label>
         <input id="kemidx" type="text" inputMode="numeric" value={kemIndex} onChange={(e) => setKemIndex(e.target.value.replace(/\D/g, "") || "0")} style={{ maxWidth: 100 }} />
         <p className="hint">Leave at 0 unless you have rotated your encryption key. The phrase stays in this browser tab.</p>
-        {phrase && !phraseOk && <p className="field-error">That is not a valid 24-word phrase ({words.length}/24).</p>}
+        {phrase && !phraseOk && <p className="field-error">That is not a valid 24-word phrase ({wordCount}/24).</p>}
         {phraseOk && !keysMatch && registered && <p className="field-error">These keys do not match the ones registered for this account. Check the phrase (and the encryption key number).</p>}
         {unlocked && keys && <p className="hint">Matches your registered keys: signing <code>{fingerprint(keys.signing.publicKey)}</code>, encryption <code>{fingerprint(keys.seal.mlkemPublicKey)}</code></p>}
       </section>

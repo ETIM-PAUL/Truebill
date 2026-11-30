@@ -50,6 +50,9 @@ importers:
       truebill-envelope:
         specifier: workspace:*
         version: link:../packages/truebill-envelope
+      truebill-verify:
+        specifier: workspace:*
+        version: link:../packages/truebill-verify
       viem:
         specifier: ~2.53.1
         version: 2.53.1(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7)
@@ -151,7 +154,14 @@ importers:
         version: 2.1.9(@types/node@22.20.5)
 
   packages/truebill-verify:
+    dependencies:
+      truebill-envelope:
+        specifier: workspace:*
+        version: link:../truebill-envelope
     devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
