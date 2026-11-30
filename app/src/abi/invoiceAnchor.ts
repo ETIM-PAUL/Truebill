@@ -480,6 +480,11 @@ export const invoiceAnchorAbi = [
   },
   {
     "type": "error",
+    "name": "PayoutChangePending",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "Reentrancy",
     "inputs": []
   },

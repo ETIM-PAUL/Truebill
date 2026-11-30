@@ -413,5 +413,14 @@ contract BusinessRegistryGoldenTest is Test {
             BusinessRegistry(registry).rotateDigest(acct, kem, 1),
             0x590f87a09c560c1e5e9d37eb9cdf33728052205a39b66fc586fc94bff8112ddd
         );
+        address newPayout = 0x4444444444444444444444444444444444444444;
+        assertEq(
+            BusinessRegistry(registry).requestPayoutDigest(acct, newPayout, 2),
+            0x2c1b1fdd732ab35755bd1c8a25e56d59b9749451aba3ec5e081ee7307eb49b84
+        );
+        assertEq(
+            BusinessRegistry(registry).cancelPayoutDigest(acct, 3),
+            0xbbc406b0c771fca435fe3e6064ceec6e8adab689c4445cd4e50c84225322fa2b
+        );
     }
 }

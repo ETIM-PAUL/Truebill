@@ -8,6 +8,11 @@ import { bytesToHex, encodeAbiParameters, hexToBytes, keccak256, stringToBytes, 
  */
 const REGISTER_TYPEHASH = keccak256(stringToBytes("TrueBill.BusinessRegistry.Register.v1"));
 const ROTATE_TYPEHASH = keccak256(stringToBytes("TrueBill.BusinessRegistry.RotateEncryptionKey.v1"));
+const REQUEST_PAYOUT_TYPEHASH = keccak256(stringToBytes("TrueBill.BusinessRegistry.RequestPayoutChange.v1"));
+const CANCEL_PAYOUT_TYPEHASH = keccak256(stringToBytes("TrueBill.BusinessRegistry.CancelPayoutChange.v1"));
+
+/** Length of the public window between requesting and applying a payout change. */
+export const PAYOUT_DELAY_SECONDS = 72 * 60 * 60;
 
 export function registerDigest(a: {
   chainId: number; registry: Address; account: Address; name: string; mlkemPublicKey: Uint8Array; payout: Address; nonce: bigint;
@@ -25,6 +30,24 @@ export function rotateDigest(a: { chainId: number; registry: Address; account: A
     encodeAbiParameters(
       [{ type: "bytes32" }, { type: "uint256" }, { type: "address" }, { type: "address" }, { type: "bytes32" }, { type: "uint256" }],
       [ROTATE_TYPEHASH, BigInt(a.chainId), a.registry, a.account, keccak256(a.newMlkemPublicKey), a.nonce],
+    ),
+  );
+}
+
+export function requestPayoutDigest(a: { chainId: number; registry: Address; account: Address; newPayout: Address; nonce: bigint }): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: "bytes32" }, { type: "uint256" }, { type: "address" }, { type: "address" }, { type: "address" }, { type: "uint256" }],
+      [REQUEST_PAYOUT_TYPEHASH, BigInt(a.chainId), a.registry, a.account, a.newPayout, a.nonce],
+    ),
+  );
+}
+
+export function cancelPayoutDigest(a: { chainId: number; registry: Address; account: Address; nonce: bigint }): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: "bytes32" }, { type: "uint256" }, { type: "address" }, { type: "address" }, { type: "uint256" }],
+      [CANCEL_PAYOUT_TYPEHASH, BigInt(a.chainId), a.registry, a.account, a.nonce],
     ),
   );
 }

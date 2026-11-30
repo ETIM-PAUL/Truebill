@@ -123,12 +123,12 @@ const bizResult = (who: string) => {
   const empty = { name: "", mldsaPubKey: "0x", mlkemPubKey: "0x", payout: ZERO, pendingPayout: ZERO, effectiveAt: 0n, registeredAt: 0n, verifiedLevel: 0 } as const;
   const reg = (k: ReturnType<typeof deriveBusinessKeys>, name: string, payout: `0x${string}`) =>
     [{ ...empty, name, mldsaPubKey: bytesToHex(k.signing.publicKey), mlkemPubKey: bytesToHex(k.seal.mlkemPublicKey), payout, registeredAt: 1n }, true, false, false] as const;
-  if (who === ACME) return reg(acme, "Acme Supplies", ACME_PAYOUT);
+  if (who === ACME) { const r = reg(acme, "Acme Supplies", ACME_PAYOUT); return [r[0], r[1], r[2], state.acmePending] as const; }
   if (who === SCAMMER) return reg(scam, "Totally Legit Ltd", SCAM_PAYOUT);
   return [empty, false, false, false] as const;
 };
 
-const state = { paidKeys: new Set<string>(), balance: 1_000_000_000n, allowance: 0n };
+const state = { paidKeys: new Set<string>(), balance: 1_000_000_000n, allowance: 0n, acmePending: false };
 
 function installFakeChain(page: Page) {
   return page.route(RPC, async (route) => {
@@ -233,6 +233,20 @@ try {
   check("scam detail: Pay disabled", await page.getByRole("button", { name: /Pay \(disabled/ }).isDisabled());
   check("scam detail: signature/record failures named", (await page.getByText(/never recorded on chain by its sender|does not match this invoice and the sender/).count()) >= 1);
   await page.getByRole("button", { name: /Back to inbox/ }).click();
+
+  // ---- Phase 11: a pending payout change turns an otherwise genuine invoice red until it is final ----
+  state.acmePending = true;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.waitForFunction(() => /✕ 1 check failed/.test(document.querySelector('[aria-label="Open invoice INV-GENUINE"]')?.textContent ?? ""), null, { timeout: 60000 });
+  check("pending payout change: the genuine invoice turns red", true);
+  await row("INV-GENUINE").click();
+  await page.locator(".verdict.red").waitFor();
+  check("pending payout change: names it in plain English and disables Pay", (await page.getByText(/pending change to their payout address/).count()) === 1 && await page.getByRole("button", { name: /Pay \(disabled/ }).isDisabled());
+  await page.getByRole("button", { name: /Back to inbox/ }).click();
+  state.acmePending = false;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.waitForFunction(() => /✓ Verified/.test(document.querySelector('[aria-label="Open invoice INV-GENUINE"]')?.textContent ?? ""), null, { timeout: 60000 });
+  check("once the change is cancelled or final, the invoice is green again", true);
 
   // ---- green detail and the pay flow ----
   await row("INV-GENUINE").click();

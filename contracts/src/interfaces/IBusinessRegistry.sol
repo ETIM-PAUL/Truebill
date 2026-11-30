@@ -5,5 +5,6 @@ pragma solidity ^0.8.24;
 interface IBusinessRegistry {
     function isRegistered(address account) external view returns (bool);
     function mldsaKeyOf(address account) external view returns (bytes memory);
+    function hasPendingPayoutChange(address account) external view returns (bool);
     function payoutOf(address account) external view returns (address);
 }

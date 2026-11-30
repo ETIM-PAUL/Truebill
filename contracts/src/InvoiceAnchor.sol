@@ -18,7 +18,8 @@ interface IERC20Minimal {
 ///    32-byte invoice hash by that business's registered key. This is the same
 ///    signature carried inside the sealed envelope, so one signature serves both.
 ///  - `pay` sends funds only to `registry.payoutOf(issuer)`, read from storage at
-///    payment time. No address from the invoice or from calldata can redirect it.
+///    payment time, and only while the issuer has no pending payout change. No address from
+///    the invoice or from calldata can redirect it.
 ///  - The contract never holds funds: pay is transferFrom(payer -> payout).
 ///
 /// `amount` and `customer` are set by the authenticated issuer transaction and are
@@ -82,6 +83,7 @@ contract InvoiceAnchor {
     error IsDisputed();
     error AlreadyDisputed();
     error NoPayoutAddress();
+    error PayoutChangePending();
     error TransferFailed();
     error Reentrancy();
 
@@ -154,6 +156,8 @@ contract InvoiceAnchor {
         if (inv.paidVia != PaidVia.None) revert AlreadyPaid();
         if (inv.disputed) revert IsDisputed();
 
+        // A pending payout change means the destination is not final: refuse until it is.
+        if (registry.hasPendingPayoutChange(inv.issuer)) revert PayoutChangePending();
         address payout = registry.payoutOf(inv.issuer);
         if (payout == address(0)) revert NoPayoutAddress();
         uint128 amount = inv.amount;

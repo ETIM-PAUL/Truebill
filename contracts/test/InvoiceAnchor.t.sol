@@ -349,6 +349,42 @@ contract InvoiceAnchorTest is Test {
         assertEq(usd.balanceOf(acmePayout), 0);
     }
 
+    function test_pay_refusesWhilePayoutChangePending_thenPaysNewPayoutOnceFinal() public {
+        bytes32 key = _anchor();
+        address newPayout = makeAddr("newPayout");
+        bytes memory sig = _mockSign(acmeDsa, abi.encodePacked(reg.requestPayoutDigest(acme, newPayout, reg.nonces(acme))));
+        vm.prank(acme);
+        reg.requestPayoutChange(newPayout, sig);
+
+        vm.prank(customer);
+        vm.expectRevert(InvoiceAnchor.PayoutChangePending.selector);
+        anchorC.pay(key);
+        assertEq(usd.balanceOf(acmePayout), 0);
+        assertEq(usd.balanceOf(newPayout), 0);
+
+        vm.warp(block.timestamp + 72 hours);
+        reg.finalizePayoutChange(acme);
+        vm.prank(customer);
+        anchorC.pay(key);
+        assertEq(usd.balanceOf(newPayout), AMOUNT, "pays the new, final payout");
+        assertEq(usd.balanceOf(acmePayout), 0);
+    }
+
+    function test_pay_resumesAfterPendingChangeCancelled() public {
+        bytes32 key = _anchor();
+        address attackerPayout = makeAddr("attackerPayout");
+        bytes memory rs = _mockSign(acmeDsa, abi.encodePacked(reg.requestPayoutDigest(acme, attackerPayout, reg.nonces(acme))));
+        vm.prank(acme);
+        reg.requestPayoutChange(attackerPayout, rs);
+        bytes memory cs = _mockSign(acmeDsa, abi.encodePacked(reg.cancelPayoutDigest(acme, reg.nonces(acme))));
+        reg.cancelPayoutChange(acme, cs);
+
+        vm.prank(customer);
+        anchorC.pay(key);
+        assertEq(usd.balanceOf(acmePayout), AMOUNT);
+        assertEq(usd.balanceOf(attackerPayout), 0);
+    }
+
     function test_pay_revertsIfRegistryHasNoPayout() public {
         bytes32 key = _anchor();
         vm.mockCall(address(reg), abi.encodeCall(BusinessRegistry.payoutOf, (acme)), abi.encode(address(0)));

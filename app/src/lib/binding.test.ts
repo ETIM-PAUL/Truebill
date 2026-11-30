@@ -1,7 +1,7 @@
 import { mldsa87 } from "@qorechain/pqc";
 import { hexToBytes } from "viem";
 import { describe, expect, it } from "vitest";
-import { fingerprint, isAddress0x, registerDigest, rotateDigest, signDigest, validateName } from "./binding";
+import { cancelPayoutDigest, fingerprint, isAddress0x, registerDigest, requestPayoutDigest, rotateDigest, signDigest, validateName } from "./binding";
 
 const registry = "0x5555555555555555555555555555555555555555" as const;
 const account = "0x1111111111111111111111111111111111111111" as const;
@@ -16,6 +16,14 @@ describe("binding digests match Solidity (golden vectors, computed with cast)", 
   it("rotateDigest", () => {
     expect(rotateDigest({ chainId: 9800, registry, account, newMlkemPublicKey: kem, nonce: 1n }))
       .toBe("0x590f87a09c560c1e5e9d37eb9cdf33728052205a39b66fc586fc94bff8112ddd");
+  });
+  it("requestPayoutDigest", () => {
+    expect(requestPayoutDigest({ chainId: 9800, registry, account, newPayout: "0x4444444444444444444444444444444444444444", nonce: 2n }))
+      .toBe("0x2c1b1fdd732ab35755bd1c8a25e56d59b9749451aba3ec5e081ee7307eb49b84");
+  });
+  it("cancelPayoutDigest", () => {
+    expect(cancelPayoutDigest({ chainId: 9800, registry, account, nonce: 3n }))
+      .toBe("0xbbc406b0c771fca435fe3e6064ceec6e8adab689c4445cd4e50c84225322fa2b");
   });
   it("every field changes the digest", () => {
     const base = { chainId: 9800, registry, account, name: "Acme Supplies", mlkemPublicKey: kem, payout, nonce: 0n };

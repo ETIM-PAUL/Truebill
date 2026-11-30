@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { CreateInvoice } from "./components/CreateInvoice";
 import { Inbox } from "./components/Inbox";
+import { PayoutSettings } from "./components/PayoutSettings";
 import { Onboard } from "./components/Onboard";
 import { KeysProvider } from "./lib/keysContext";
 
-type Tab = "register" | "invoice" | "inbox";
+type Tab = "register" | "invoice" | "inbox" | "payout";
 
 export function App() {
   const [tab, setTab] = useState<Tab>("register");
@@ -17,10 +18,11 @@ export function App() {
             <button type="button" aria-pressed={tab === "register"} onClick={() => setTab("register")}>Register</button>
             <button type="button" aria-pressed={tab === "invoice"} onClick={() => setTab("invoice")}>New invoice</button>
             <button type="button" aria-pressed={tab === "inbox"} onClick={() => setTab("inbox")}>Inbox</button>
+            <button type="button" aria-pressed={tab === "payout"} onClick={() => setTab("payout")}>Payout</button>
           </nav>
           <div className="hint">QoreChain testnet</div>
         </header>
-        <main>{tab === "register" ? <Onboard /> : tab === "invoice" ? <CreateInvoice /> : <Inbox />}</main>
+        <main>{tab === "register" ? <Onboard /> : tab === "invoice" ? <CreateInvoice /> : tab === "inbox" ? <Inbox /> : tab === "payout" ? <PayoutSettings /> : null}</main>
       </div>
     </KeysProvider>
   );

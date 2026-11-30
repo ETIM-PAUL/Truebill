@@ -7,9 +7,11 @@ import {IPQCVerifier} from "./interfaces/IPQCVerifier.sol";
 /// @notice One on-chain identity per business: an ML-DSA-87 signing key, an
 /// ML-KEM-1024 encryption key and a payout address, bound together by a
 /// signature from the ML-DSA-87 key that is verified on chain.
-/// @dev Phase 4 scope: register, rotate encryption key, getters, events,
-/// attester badge. The payout timelock (request / cancel / finalize) is
-/// Phase 11; its storage fields exist now so the layout does not change.
+/// @dev Payout changes are timelocked: request (signed, starts a 72h public
+/// window) -> finalize (anyone, after the window) or cancel (signed by the
+/// registered ML-DSA key; anyone may relay it). Until finalized the current
+/// payout stays in force and `hasPendingPayoutChange` is true, which makes
+/// verifiers (and InvoiceAnchor.pay) refuse to pay.
 contract BusinessRegistry {
     // ---------------------------------------------------------------- types
 
@@ -18,8 +20,8 @@ contract BusinessRegistry {
         bytes mldsaPubKey; // 2592 bytes
         bytes mlkemPubKey; // 1568 bytes
         address payout;
-        address pendingPayout; // Phase 11
-        uint64 effectiveAt; // Phase 11
+        address pendingPayout; // zero when no change is pending
+        uint64 effectiveAt; // zero when no change is pending
         uint64 registeredAt;
         uint8 verifiedLevel; // 0 = unverified
     }
@@ -30,9 +32,12 @@ contract BusinessRegistry {
     uint256 public constant MLDSA_SIG_LENGTH = 4627;
     uint256 public constant MLKEM_PUBKEY_LENGTH = 1568;
     uint256 public constant MAX_NAME_LENGTH = 64;
+    uint64 public constant PAYOUT_DELAY = 72 hours;
 
     bytes32 public constant REGISTER_TYPEHASH = keccak256("TrueBill.BusinessRegistry.Register.v1");
     bytes32 public constant ROTATE_TYPEHASH = keccak256("TrueBill.BusinessRegistry.RotateEncryptionKey.v1");
+    bytes32 public constant REQUEST_PAYOUT_TYPEHASH = keccak256("TrueBill.BusinessRegistry.RequestPayoutChange.v1");
+    bytes32 public constant CANCEL_PAYOUT_TYPEHASH = keccak256("TrueBill.BusinessRegistry.CancelPayoutChange.v1");
 
     // -------------------------------------------------------------- storage
 
@@ -50,6 +55,9 @@ contract BusinessRegistry {
         address indexed account, string name, bytes mldsaPubKey, bytes mlkemPubKey, address payout
     );
     event EncryptionKeyRotated(address indexed account, bytes newMlkemPubKey, uint256 nonce);
+    event PayoutChangeRequested(address indexed account, address indexed newPayout, uint64 effectiveAt, uint256 nonce);
+    event PayoutChangeCancelled(address indexed account, address indexed cancelledPayout, uint256 nonce);
+    event PayoutChangeFinalized(address indexed account, address indexed oldPayout, address indexed newPayout);
     event VerifiedSet(address indexed account, uint8 level);
     event AttesterChanged(address indexed attester);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
@@ -67,6 +75,10 @@ contract BusinessRegistry {
     error NotAttester();
     error NotOwner();
     error ZeroAddress();
+    error SamePayout();
+    error PayoutChangePending();
+    error NoPendingPayoutChange();
+    error PayoutChangeNotReady(uint64 effectiveAt);
 
     // ---------------------------------------------------------- constructor
 
@@ -136,6 +148,67 @@ contract BusinessRegistry {
         emit EncryptionKeyRotated(msg.sender, newMlkemKey, nonce);
     }
 
+    // ------------------------------------------------------- payout timelock
+
+    /// @notice Starts a payout change. Needs BOTH the account (msg.sender) and a signature by its
+    /// registered ML-DSA key over `requestPayoutDigest(msg.sender, newPayout, nonce)`.
+    /// The current payout stays in force for PAYOUT_DELAY; the change is public from this moment.
+    function requestPayoutChange(address newPayout, bytes calldata sig) external {
+        Business storage b = _businesses[msg.sender];
+        if (b.registeredAt == 0) revert NotRegistered();
+        if (newPayout == address(0)) revert InvalidPayout();
+        if (newPayout == b.payout) revert SamePayout();
+        if (b.effectiveAt != 0) revert PayoutChangePending(); // cancel first; no silently restarting the clock
+        if (sig.length != MLDSA_SIG_LENGTH) revert InvalidSignatureLength();
+
+        uint256 nonce = nonces[msg.sender];
+        bytes32 digest = requestPayoutDigest(msg.sender, newPayout, nonce);
+        if (!verifier.verify(b.mldsaPubKey, sig, abi.encodePacked(digest))) revert BadSignature();
+
+        nonces[msg.sender] = nonce + 1;
+        b.pendingPayout = newPayout;
+        uint64 at = uint64(block.timestamp) + PAYOUT_DELAY;
+        b.effectiveAt = at;
+
+        emit PayoutChangeRequested(msg.sender, newPayout, at, nonce);
+    }
+
+    /// @notice Cancels a pending change: the escape hatch if the EVM account is compromised.
+    /// Authorised only by an ML-DSA signature over `cancelPayoutDigest(account, nonce)`, so ANY
+    /// address may submit it (the owner can relay it from a clean account).
+    function cancelPayoutChange(address account, bytes calldata sig) external {
+        Business storage b = _businesses[account];
+        if (b.registeredAt == 0) revert NotRegistered();
+        if (b.effectiveAt == 0) revert NoPendingPayoutChange();
+        if (sig.length != MLDSA_SIG_LENGTH) revert InvalidSignatureLength();
+
+        uint256 nonce = nonces[account];
+        bytes32 digest = cancelPayoutDigest(account, nonce);
+        if (!verifier.verify(b.mldsaPubKey, sig, abi.encodePacked(digest))) revert BadSignature();
+
+        nonces[account] = nonce + 1;
+        address cancelled = b.pendingPayout;
+        b.pendingPayout = address(0);
+        b.effectiveAt = 0;
+
+        emit PayoutChangeCancelled(account, cancelled, nonce);
+    }
+
+    /// @notice Applies a pending change once its window has passed. Anyone may call.
+    function finalizePayoutChange(address account) external {
+        Business storage b = _businesses[account];
+        if (b.effectiveAt == 0) revert NoPendingPayoutChange();
+        if (block.timestamp < b.effectiveAt) revert PayoutChangeNotReady(b.effectiveAt);
+
+        address old = b.payout;
+        address next = b.pendingPayout;
+        b.payout = next;
+        b.pendingPayout = address(0);
+        b.effectiveAt = 0;
+
+        emit PayoutChangeFinalized(account, old, next);
+    }
+
     // ----------------------------------------------------------- attestation
 
     /// @notice Optional KYB badge, set by the attester role. Level 0 clears it.
@@ -176,6 +249,11 @@ contract BusinessRegistry {
         registered = business.registeredAt != 0;
         verified = business.verifiedLevel != 0;
         hasPendingPayoutChange = business.effectiveAt != 0;
+    }
+
+    /// @notice True while a payout change is waiting out its delay. Payers must not pay then.
+    function hasPendingPayoutChange(address account) external view returns (bool) {
+        return _businesses[account].effectiveAt != 0;
     }
 
     /// @notice The registered ML-DSA-87 public key; empty if not registered.
@@ -223,5 +301,15 @@ contract BusinessRegistry {
         return keccak256(
             abi.encode(ROTATE_TYPEHASH, block.chainid, address(this), account, keccak256(newMlkemKey), nonce)
         );
+    }
+
+    /// @notice The 32-byte message the ML-DSA-87 key signs to request a payout change.
+    function requestPayoutDigest(address account, address newPayout, uint256 nonce) public view returns (bytes32) {
+        return keccak256(abi.encode(REQUEST_PAYOUT_TYPEHASH, block.chainid, address(this), account, newPayout, nonce));
+    }
+
+    /// @notice The 32-byte message the ML-DSA-87 key signs to cancel a pending payout change.
+    function cancelPayoutDigest(address account, uint256 nonce) public view returns (bytes32) {
+        return keccak256(abi.encode(CANCEL_PAYOUT_TYPEHASH, block.chainid, address(this), account, nonce));
     }
 }
