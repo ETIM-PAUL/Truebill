@@ -82,12 +82,17 @@ export async function sendDemoInvoice(c: SeedCtx, kind: InvoiceKind, amount = "2
     recipients: [{ mlkemPublicKey: customerKeys.seal.mlkemPublicKey }, { mlkemPublicKey: signerKeys.seal.mlkemPublicKey }],
   });
   const uri = await putEnvelope(c.storeUrl, sealed.envelope);
+  // For "tampered" the chain must still see a VALID signature over the hash it is given, so sign the ORIGINAL invoice for the anchor
+  // and serve a different one in the envelope. (A signature that does not match the anchored hash is refused on chain: BadSignature.)
+  const anchorSealed = kind === "tampered"
+    ? sealInvoice({ invoice: anchored, issuerSigningKey: signerKeys.signing.secretKey, recipients: [{ mlkemPublicKey: signerKeys.seal.mlkemPublicKey }] })
+    : sealed;
   const hashToAnchor = kind === "tampered" ? invoiceHash(anchored) : sealed.invoiceHash;
   const a = anc();
   const idHash = keccak256(stringToBytes(id));
   const anchorTx = await sendTx(c.pub, wallet, {
     address: c.dep.anchor, abi: a.abi, functionName: "anchor",
-    args: [idHash, customer.evm, bytesToHex(hashToAnchor), parseAmount(amount), uri, bytesToHex(sealed.signature)],
+    args: [idHash, customer.evm, bytesToHex(hashToAnchor), parseAmount(amount), uri, bytesToHex(anchorSealed.signature)],
   });
   const key = (await c.pub.readContract({ address: c.dep.anchor, abi: a.abi, functionName: "invoiceKey", args: [wallet.account!.address, idHash] })) as Hex;
   log(c, `${kind} invoice ${id}: ${amount} fUSD, anchored (${anchorTx})`);

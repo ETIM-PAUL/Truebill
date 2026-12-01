@@ -4,7 +4,7 @@
 
 Built for the [Build Before Q-Day](https://build.qorechain.io/) hackathon, **Encrypted Apps** track (also entered for Best AI-Native Build, see [AI_USAGE.md](AI_USAGE.md)).
 
-> **Status:** the code, tests and deploy tooling are complete. Deployment to QoreChain testnet is in the address block below; until it is filled in, nothing here claims a live deployment.
+> **Status:** deployed and exercised on QoreChain testnet (addresses below). The agent has paid a genuine invoice and rejected a scam and a tampered one on the live chain. Remaining gaps are listed under *Honest limitations*.
 
 ## The problem and the idea
 
@@ -113,20 +113,51 @@ seed() { pnpm --silent --filter truebill-deploy seed "$@"; }          # as above
 seed keys                  # prints four addresses; BACK UP deploy/.seed/ (it holds the phrases)
 # claim QOR + fUSD for each address at https://dashboard.qorechain.io/faucet
 seed status                # shows what each account still lacks
-seed prepare               # registers each account's ML-DSA key and opens its EVM window (use --dry-run first)
+seed prepare               # registers each account's ML-DSA key and opens its EVM window (use --dry-run first; --role X for one account)
 seed deploy                # deploys, then proves the verifier against the REAL precompile
+seed distribute --qor 5    # optional: if only the deployer was funded, send QOR to the other accounts
 seed seed
 seed invoice genuine --store-url <your public store URL>
 seed env --store-url <your public store URL>
 seed addresses --readme    # fills the address block below
 ```
+**fUSD gotcha:** tokens sent to a `qor1…` address with a *native* send arrive as a bank coin (`erc20:0x…`), which contracts cannot see. Run `seed convert --role customer --amount N` to turn them into the ERC-20 balance (the customer needs this before it can pay an invoice).
+
 Then `pnpm --filter truebill-app dev` for the web app and `pnpm --filter truebill-agent start` for the agent (`agent/.env` is read automatically; set `DRY_RUN=1` there to decide and log without paying). The envelope store must be reachable by the app and the agent; run `truebill-store` behind HTTPS and list its origin in `STORE_ORIGINS` (agent) and `VITE_STORE_URL` (app).
 
 ## Deployed addresses
 
 <!-- ADDRESSES:START -->
-**Not deployed to testnet yet.** This block is filled in automatically by `seed addresses --readme` once the contracts are live, and lists every QoreChain testnet address the project uses.
+| Contract | Address | Deployed in |
+| --- | --- | --- |
+| BusinessRegistry | [`0xae8e059713990449bac08316fc94fdf0b97bd1f7`](https://explore.qore.network/address/0xae8e059713990449bac08316fc94fdf0b97bd1f7) | block 11053860, tx [`0x438d582e…`](https://explore.qore.network/tx/0x438d582e792aa6804a59289bbc4c0f7a7eda20ede9782d7750fbfc64b8def80a) |
+| InvoiceAnchor | [`0xa6557a36aa465131daba69f91a6023bfde98693b`](https://explore.qore.network/address/0xa6557a36aa465131daba69f91a6023bfde98693b) | block 11053863, tx [`0x655d800c…`](https://explore.qore.network/tx/0x655d800c88b63cac66cbf2565f45f748b649847ebe92d28d38393fc2064c99dc) |
+| PrecompileVerifier | [`0x5bc9d7eb1ddb01e729afb136c200e06e19536246`](https://explore.qore.network/address/0x5bc9d7eb1ddb01e729afb136c200e06e19536246) | block 11053858, tx [`0xfc204abf…`](https://explore.qore.network/tx/0xfc204abf9a29dde05c1f1a9101a7693f5df42631d82e7cc255d4dcf00a2770c6) |
+| Payment token (fUSD) | [`0x97143B771D34ddb9130b807b135Ae675A5a963CA`](https://explore.qore.network/address/0x97143B771D34ddb9130b807b135Ae675A5a963CA) | pre-existing |
+
+| Demo account | Role | Address |
+| --- | --- | --- |
+| Deployer | deploys the contracts; attester for the verified badge | [`0x7C61FfaC0a04c21d66330E8664a4B9B7F25E0092`](https://explore.qore.network/address/0x7C61FfaC0a04c21d66330E8664a4B9B7F25E0092) |
+| Acme Supplies | the genuine supplier | [`0x4DEbee2CF613BEC051fDC26b6A5F7D1997032b8B`](https://explore.qore.network/address/0x4DEbee2CF613BEC051fDC26b6A5F7D1997032b8B) |
+| Acme payout | the registered payout address (the only place Acme invoices are paid) | [`0x6f8dF49FA87AC9F7e8e707761F3aa1496e5A7558`](https://explore.qore.network/address/0x6f8dF49FA87AC9F7e8e707761F3aa1496e5A7558) |
+| Globex Procurement | the customer; its AI agent pays from this account | [`0x7e375baC5E5243211312A23b7BD1095Db574D69E`](https://explore.qore.network/address/0x7e375baC5E5243211312A23b7BD1095Db574D69E) |
+| "Acme Supplies" (scammer) | a look-alike with the same display name and its own keys | [`0x2Eb586FF0Afe3f1d1ac27fA70A0B4fDc64A58388`](https://explore.qore.network/address/0x2Eb586FF0Afe3f1d1ac27fA70A0B4fDc64A58388) |
+
+The verifier calls QoreChain's `pqcVerify` precompile (0x…0a01), testnet only at the time of writing.
 <!-- ADDRESSES:END -->
+
+### Live testnet run (1 December 2026)
+
+Real transactions from this repository's toolkit and agent:
+
+| What | Transaction |
+| --- | --- |
+| Genuine 25 fUSD invoice anchored by Acme | [`0x5c5b4b4e…`](https://explore.qore.network/tx/0x5c5b4b4e69cc6de8e2599680f9dab5f920acd5a585b4aae34ba8d589007cc8ae) |
+| **Agent paid it** (25 fUSD to Acme's payout address, nothing to Acme's own address) | [`0xf4744ec9…`](https://explore.qore.network/tx/0xf4744ec9d299576c6a762eff30c926181b6c966397869d2c04339721031aaf1a) |
+| Scam invoice (claims to be Acme, signed by another key) anchored by the scammer; the agent **rejected** it | [`0x8ba7846d…`](https://explore.qore.network/tx/0x8ba7846d54ac410112f8ada155bd726d4588cbbd98a21c7b81f195ed620c12dd) |
+| Tampered invoice (envelope differs from what Acme anchored); the agent **rejected** it | [`0x206d69e1…`](https://explore.qore.network/tx/0x206d69e106d91f8791acb3f34a0ced657f2cbbb0ecc894d522ab67164a89bdb4) |
+
+The ML-DSA-87 binding signatures for registering Acme, the customer and the look-alike were verified on chain by the real `pqcVerify` precompile.
 
 ## Testing and assurance
 
@@ -136,6 +167,7 @@ A self-audit (Slither plus manual review plus mutation checks) found and fixed t
 
 ## Honest limitations
 
+- The three demo invoices on testnet point at an envelope store running on the author's machine (`localhost`), so their contents cannot be fetched by anyone else. Invoices sent after a public store is set up are fetchable by their recipients.
 - Testnet only. QoreChain's PQC precompile is testnet-only at the time of writing, and QoreSeal is marked "pending external review" upstream.
 - TrueBill cannot stop a real supplier who chooses to defraud you. It stops impersonation and payout redirection.
 - Who invoices whom (and the declared amount) is visible on chain; invoice contents are not.

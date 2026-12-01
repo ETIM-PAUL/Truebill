@@ -99,6 +99,9 @@ importers:
 
   deploy:
     dependencies:
+      '@cosmjs/proto-signing':
+        specifier: ^0.39.0
+        version: 0.39.0
       '@qorechain/evm':
         specifier: 0.14.0
         version: 0.14.0(viem@2.53.1(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7))

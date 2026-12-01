@@ -3,7 +3,7 @@ import { ROLES, generateAccounts, loadAccounts, publicSummary, saveAccounts } fr
 import { deployContracts, loadDeployment, smokeTestVerifier } from "./deploy.js";
 import { createTestClient, http, parseEther, type Address } from "viem";
 import { NETWORKS, chainOf, explorerAddress, explorerTx, publicClientOf, type NetworkName } from "./network.js";
-import { prepareAccount } from "./native.js";
+import { convertCoinToErc20, prepareAccount, sendCoin, sendQor } from "./native.js";
 import { writeAddresses, writeEnvFiles } from "./report.js";
 import { fundCustomerLocal, sendDemoInvoice, seedBusinesses, type InvoiceKind } from "./seed.js";
 
@@ -22,7 +22,9 @@ const HELP = `TrueBill deploy toolkit
 
   keys                  Generate the demo accounts (deployer, acme, customer, scammer). Prints addresses to fund. Secrets stay in deploy/.seed/.
   status                Show each account's QOR, fUSD, PQC key and EVM window, and what is still missing.
-  prepare [--dry-run]   For each funded account: register its ML-DSA key and open an EVM window (native lane). Idempotent.
+  prepare [--dry-run] [--role deployer|acme|customer|scammer]   For each (or one) funded account: register its ML-DSA key and open an EVM window (native lane). Idempotent.
+  distribute [--qor 5] [--fusd 500] [--fusd-only]   Send QOR (and optionally fUSD, to the customer) from the funded deployer (native lane).
+  convert --role R --amount N   Convert N fUSD held as a native coin into ERC-20 fUSD (contracts only see the ERC-20 balance).
   deploy                Deploy PrecompileVerifier, BusinessRegistry, InvoiceAnchor; prove the verifier against the real precompile.
   seed                  Register Acme Supplies, the customer and the look-alike scammer on chain.
   invoice <kind> [--amount 25.00]   Send a demo invoice to the customer: genuine | scam | tampered. Needs --store-url.
@@ -71,7 +73,9 @@ async function main() {
   }
 
   if (cmd === "prepare") {
-    for (const r of ROLES) {
+    const only = opt("role");
+    if (only && !(ROLES as readonly string[]).includes(only)) throw new Error(`--role must be one of: ${ROLES.join(", ")}`);
+    for (const r of ROLES.filter((x) => !only || x === only)) {
       say(`\n${r} (${accounts[r].cosmos})`);
       try {
         const res = await prepareAccount(net, accounts[r].mnemonic, { dryRun: flag("dry-run"), log: say });
@@ -81,6 +85,32 @@ async function main() {
         process.exitCode = 1;
       }
     }
+    return;
+  }
+
+  if (cmd === "distribute") {
+    // Moves QOR from the funded deployer to the other demo accounts (native lane, hybrid-signed).
+    if (!net.rest) throw new Error("distribute is for testnet");
+    const qor = BigInt(Math.round(Number(opt("qor", "5")) * 1e6)); // uqor
+    const targets = ROLES.filter((r) => r !== "deployer").map((r) => accounts[r].cosmos);
+    if (!flag("fusd-only")) await sendQor(net, accounts.deployer.mnemonic, targets, qor, fetch, say);
+    const fusd = Number(opt("fusd", "0"));
+    if (fusd > 0) {
+      // fUSD held by the deployer as a native coin goes to the customer as a native coin; the customer then runs `convert`.
+      await sendCoin(net, accounts.deployer.mnemonic, [accounts.customer.cosmos], BigInt(Math.round(fusd * 1e6)), `erc20:${net.token}`, fetch, say);
+      say(`Now run: convert --role customer --amount ${fusd}`);
+    }
+    return;
+  }
+
+  if (cmd === "convert") {
+    // Turns a bank coin (what a native send of fUSD delivers) into the ERC-20 balance contracts can use.
+    if (!net.rest || !net.token) throw new Error("convert is for testnet");
+    const role = (opt("role", "deployer") as (typeof ROLES)[number]);
+    const amount = BigInt(Math.round(Number(opt("amount", "0")) * 1e6));
+    if (amount <= 0n) throw new Error("Usage: convert --role <role> --amount <fUSD> (the account must hold that much fUSD as a native coin)");
+    const r = await convertCoinToErc20(net, accounts[role].mnemonic, `erc20:${net.token}`, amount);
+    say(`converted ${fmtUsd(amount)} fUSD to ERC-20 for ${role} (${r.txHash})`);
     return;
   }
 

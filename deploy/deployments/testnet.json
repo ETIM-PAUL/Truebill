@@ -1,0 +1,22 @@
+{
+  "network": "testnet",
+  "evmChainId": 9800,
+  "deployer": "0x7C61FfaC0a04c21d66330E8664a4B9B7F25E0092",
+  "verifier": "0x5bc9d7eb1ddb01e729afb136c200e06e19536246",
+  "verifierKind": "precompile",
+  "registry": "0xae8e059713990449bac08316fc94fdf0b97bd1f7",
+  "anchor": "0xa6557a36aa465131daba69f91a6023bfde98693b",
+  "token": "0x97143B771D34ddb9130b807b135Ae675A5a963CA",
+  "tokenKind": "existing",
+  "blocks": {
+    "verifier": "11053858",
+    "registry": "11053860",
+    "anchor": "11053863"
+  },
+  "txs": {
+    "verifier": "0xfc204abf9a29dde05c1f1a9101a7693f5df42631d82e7cc255d4dcf00a2770c6",
+    "registry": "0x438d582e792aa6804a59289bbc4c0f7a7eda20ede9782d7750fbfc64b8def80a",
+    "anchor": "0x655d800c88b63cac66cbf2565f45f748b649847ebe92d28d38393fc2064c99dc"
+  },
+  "deployedAt": "2026-11-30T22:54:10.828Z"
+}

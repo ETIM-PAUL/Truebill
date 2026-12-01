@@ -4,8 +4,9 @@
  *   2. open an EVM authorisation window (MsgOpenEVMWindow, hybrid-signed).
  * Everything here is built from the official SDK. Broadcasting needs a funded account on the real chain.
  */
+import { Registry } from "@cosmjs/proto-signing";
 import {
-  EthNativeSigner, buildRegisterPqcKeyMsg, calculateFee, deriveUnifiedAccount, fetchEvmWindow, fetchPqcStatus,
+  EthNativeSigner, qorechainRegistryTypes, buildRegisterPqcKeyMsg, calculateFee, deriveUnifiedAccount, fetchEvmWindow, fetchPqcStatus,
   openEvmWindowMsg, recommendedGasPriceUqor, signProofOfPossession, type EthBroadcaster, type EthTxParams, type UnifiedAccount,
 } from "@qorechain/sdk";
 import type { Net } from "./network.js";
@@ -161,4 +162,66 @@ export async function prepareAccount(net: Net, mnemonic: string, opts: { dryRun?
     log(`opened EVM window for ${account.cosmos} (${r.transactionHash})`);
   }
   return result;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Moving funds on the native lane (deployer -> demo accounts), and converting bank coins to ERC-20 balances.
+// ---------------------------------------------------------------------------------------------------------------
+
+const enc = new TextEncoder();
+const varint = (n: number): number[] => { const o: number[] = []; let v = n; while (v > 127) { o.push((v & 127) | 128); v = Math.floor(v / 128); } o.push(v); return o; };
+const field = (num: number, bytes: Uint8Array): number[] => [(num << 3) | 2, ...varint(bytes.length), ...bytes];
+const str = (num: number, s: string) => field(num, enc.encode(s));
+
+/** `cosmos.evm.erc20.v1.MsgConvertCoin { Coin coin = 1; string receiver = 2 (0x); string sender = 3 (bech32) }`, hand-encoded. */
+export const MSG_CONVERT_COIN_TYPE_URL = "/cosmos.evm.erc20.v1.MsgConvertCoin";
+
+export function encodeMsgConvertCoin(m: { denom: string; amount: string; receiver: string; sender: string }): Uint8Array {
+  const coin = Uint8Array.from([...str(1, m.denom), ...str(2, m.amount)]);
+  return Uint8Array.from([...field(1, coin), ...str(2, m.receiver), ...str(3, m.sender)]);
+}
+
+const convertCoinType = {
+  fromPartial: (v: unknown) => v,
+  encode: (v: { denom: string; amount: string; receiver: string; sender: string }) => ({ finish: () => encodeMsgConvertCoin(v) }),
+  decode: () => { throw new Error("MsgConvertCoin decode is not needed here"); },
+};
+
+export const registryWithConvert = () => new Registry([...(qorechainRegistryTypes as never as [string, never][]), [MSG_CONVERT_COIN_TYPE_URL, convertCoinType as never]]);
+
+export function convertCoinMsg(a: { cosmos: string; evm: string }, denom: string, amount: bigint) {
+  return { typeUrl: MSG_CONVERT_COIN_TYPE_URL, value: { denom, amount: amount.toString(), receiver: a.evm, sender: a.cosmos } };
+}
+
+export interface MoveResult { txHash: string }
+
+async function sendNative(net: Net, mnemonic: string, messages: EthTxParams["messages"], gas: number, memo: string, f: Fetch, registry?: Registry, signBytesVersion?: "v1" | "v2"): Promise<MoveResult> {
+  const account = await deriveUnifiedAccount(mnemonic, 0);
+  const signer = new EthNativeSigner(account, { signMode: "hybrid", rest: net.rest, registry, ...(signBytesVersion ? { signBytesVersion } : {}) });
+  const seq = await fetchAccountSeq(net.rest!, account.cosmos, f);
+  const r = await signer.signAndBroadcast(restBroadcaster(net.rest!, f), { chainId: net.cosmosChainId!, accountNumber: seq.accountNumber, sequence: seq.sequence, fee: await feeFor(net, gas, f), messages, memo });
+  if (r.code !== 0) throw new Error(`${memo} was refused (code ${r.code}): ${r.rawLog ?? "no detail"}`);
+  return { txHash: r.transactionHash };
+}
+
+/** Bank-sends a native coin (default QOR as `uqor`) from the funded account to others, hybrid-signed on the native lane. */
+export async function sendCoin(net: Net, fromMnemonic: string, to: string[], amountEach: bigint, denom = "uqor", f: Fetch = fetch, log: (s: string) => void = () => {}): Promise<string[]> {
+  const from = await deriveUnifiedAccount(fromMnemonic, 0);
+  const hashes: string[] = [];
+  for (const addr of to) {
+    const msg = { typeUrl: "/cosmos.bank.v1beta1.MsgSend", value: { fromAddress: from.cosmos, toAddress: addr, amount: [{ denom, amount: amountEach.toString() }] } };
+    const r = await sendNative(net, fromMnemonic, [msg], 300_000, `truebill: send ${denom.slice(0, 12)} to ${addr.slice(0, 10)}`, f);
+    hashes.push(r.txHash);
+    log(`sent ${amountEach} ${denom.slice(0, 14)} to ${addr} (${r.txHash})`);
+  }
+  return hashes;
+}
+
+export const sendQor = (net: Net, fromMnemonic: string, to: string[], uqorEach: bigint, f: Fetch = fetch, log: (s: string) => void = () => {}) => sendCoin(net, fromMnemonic, to, uqorEach, "uqor", f, log);
+
+/** Converts a bank coin `erc20:0x…` into the ERC-20 token balance of the same account (needed before EVM contracts can use it). */
+export async function convertCoinToErc20(net: Net, mnemonic: string, denom: string, amount: bigint, f: Fetch = fetch): Promise<MoveResult> {
+  const a = await deriveUnifiedAccount(mnemonic, 0);
+  return sendNative(net, mnemonic, [convertCoinMsg(a, denom, amount)], 500_000, "truebill: convert coin to ERC-20", f, registryWithConvert());
 }
