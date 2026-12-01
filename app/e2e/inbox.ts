@@ -90,6 +90,9 @@ await addRecord({ invoice: strip(mk("INV-OTHER", ACME, goodLines, "450")), sealW
 // Already paid.
 await addRecord({ invoice: strip(mk("INV-PAID", ACME, goodLines, "450")), sealWith: acme, anchorIssuer: ACME, paid: true });
 
+const LIVE_HEAD = BigInt((await rpc("eth_blockNumber")).result as string);
+const BASE = LIVE_HEAD - 20n; // logs sit just below the live head, so the (chunked) scan stays small
+process.env.VITE_ANCHOR_FROM_BLOCK = BASE.toString();
 process.env.VITE_BUSINESS_REGISTRY = REGISTRY;
 process.env.VITE_INVOICE_ANCHOR = ANCHOR;
 process.env.VITE_STORE_URL = STORE;
@@ -136,11 +139,13 @@ function installFakeChain(page: Page) {
     const handle = async (req: { id: number; method: string; params: unknown[] }) => {
       const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
       if (req.method === "eth_getLogs") {
-        const f = req.params[0] as { topics?: (string | null)[] };
+        const f = req.params[0] as { fromBlock?: string; toBlock?: string };
+        const lo = f.fromBlock && f.fromBlock.startsWith("0x") ? BigInt(f.fromBlock) : 0n;
+        const hi = f.toBlock && f.toBlock.startsWith("0x") ? BigInt(f.toBlock) : 2n ** 62n;
         const topics = encodeEventTopics({ abi: invoiceAnchorAbi, eventName: "InvoiceAnchored", args: { customer: ME } });
         void f;
-        return ok(records.map((r, i) => ({
-          address: ANCHOR, blockNumber: "0x" + (16 + i).toString(16), blockHash: "0x" + "cd".repeat(32), transactionHash: "0x" + (i + 1).toString(16).padStart(2, "0").repeat(32),
+        return ok(records.map((r, i) => ({ r, i })).filter(({ i }) => BASE + BigInt(i) >= lo && BASE + BigInt(i) <= hi).map(({ r, i }) => ({
+          address: ANCHOR, blockNumber: "0x" + (BASE + BigInt(i)).toString(16), blockHash: "0x" + "cd".repeat(32), transactionHash: "0x" + (i + 1).toString(16).padStart(2, "0").repeat(32),
           transactionIndex: "0x0", logIndex: "0x" + i.toString(16), removed: false,
           topics: [topics[0], r.key, "0x" + r.issuer.slice(2).padStart(64, "0"), "0x" + r.customer.slice(2).padStart(64, "0")],
           data: encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }, { type: "uint128" }, { type: "string" }], [r.invoiceId, r.invoiceHash as Hex, r.amount, r.uri]),

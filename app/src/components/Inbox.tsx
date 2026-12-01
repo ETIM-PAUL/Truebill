@@ -11,6 +11,7 @@ import { viemChainReader } from "../lib/chainReader";
 import { erc20Abi } from "../lib/erc20";
 import { useKeys } from "../lib/keysContext";
 import { getEnvelope } from "../lib/store";
+import { scanLogs } from "../lib/logScan";
 import { ChecksList } from "./Checks";
 import { buildInvoiceFile } from "../lib/publicVerify";
 
@@ -83,11 +84,13 @@ export function Inbox() {
     setLoading(true);
     setLoadError(null);
     try {
-      const logs = await publicClient.getContractEvents({
-        address: INVOICE_ANCHOR, abi: invoiceAnchorAbi, eventName: "InvoiceAnchored", args: { customer: address },
-        fromBlock: ANCHOR_FROM_BLOCK, toBlock: "latest",
-      });
-      const found = logs.map((l) => ({ key: l.args.key as Hex, uri: l.args.ciphertextURI as string })).reverse(); // newest first
+      const logs = await scanLogs(
+        () => publicClient.getBlockNumber({ cacheTime: 0 }),
+        ANCHOR_FROM_BLOCK,
+        (r) => publicClient.getContractEvents({ address: INVOICE_ANCHOR, abi: invoiceAnchorAbi, eventName: "InvoiceAnchored", args: { customer: address }, fromBlock: r.from, toBlock: r.to }),
+      );
+      const seen = new Set<string>();
+      const found = logs.filter((l) => !seen.has(l.args.key as string) && !!seen.add(l.args.key as string)).map((l) => ({ key: l.args.key as Hex, uri: l.args.ciphertextURI as string })).reverse(); // newest first, each invoice once
       setItems(await Promise.all(found.map((f) => verifyOne(f.key, f.uri))));
     } catch (e) {
       setItems(null);
