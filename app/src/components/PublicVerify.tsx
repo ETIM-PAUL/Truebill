@@ -32,10 +32,12 @@ export function PublicVerify() {
   const [fileText, setFileText] = useState("");
   const [fileResult, setFileResult] = useState<{ invoice: Invoice; result: VerifyResult } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
 
   const lookup = useCallback(async (keyOrIssuer: string, id: string) => {
     setError(null);
     setRecord(null);
+    setShareNote(null);
     if (!client || !configured) return;
     setBusy(true);
     try {
@@ -91,7 +93,29 @@ export function PublicVerify() {
     void checkFile(t);
   }
 
-  const link = record?.rec ? `${window.location.origin}${window.location.pathname}#/verify?key=${record.rec.key}` : "";
+  async function copyText(text: string): Promise<boolean> {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through to the legacy path */ }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch { return false; }
+  }
+
+  // Native share sheet where the browser has one; otherwise (most desktop browsers) copy the link and say so.
+  async function shareResult(title: string, text: string) {
+    setShareNote(null);
+    if (typeof navigator.share === "function") {
+      try { await navigator.share({ title, text, url: link }); return; }
+      catch (e) { if (e instanceof DOMException && e.name === "AbortError") return; /* else fall back to copying */ }
+    }
+    setShareNote((await copyText(link)) ? "Link copied. Paste it to share." : "Could not share. Copy the link from the address bar.");
+  }
+
+  const link = record?.rec ?`${window.location.origin}${window.location.pathname}#/verify?key=${record.rec.key}` : "";
 
   return (
     <>
@@ -128,9 +152,8 @@ export function PublicVerify() {
                   <p className="hint">The amount and customer are declared by the sender when recording. The recipient's own check compares them with the invoice itself.</p>
                   <div className="row">
                     <button className="secondary" type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); }}>{copied ? "Link copied" : "Copy a link to this result"}</button>
-                    {typeof navigator !== "undefined" && "share" in navigator && (
-                      <button className="secondary" type="button" onClick={() => { void navigator.share({ title: `${record.verdict.headline} · TrueBill`, text: record.verdict.detail, url: link }).catch(() => {}); }}>Share</button>
-                    )}
+                    <button className="secondary" type="button" onClick={() => void shareResult(`${record.verdict.headline} · TrueBill`, record.verdict.detail)}>Share</button>
+                    {shareNote && <span className="hint" role="status">{shareNote}</span>}
                     <a href={`${EXPLORER}/address/${record.rec.issuer}`} target="_blank" rel="noreferrer">Sender on the explorer</a>
                   </div>
                 </>
