@@ -20,9 +20,11 @@ export interface AgentConfig {
   /** Envelope stores the agent will fetch from. Required. */
   storeOrigins: string[];
   policyFile: string;
-  /** Dashboard API. Off unless AGENT_API_TOKEN (16+ chars) is set. Binds to 127.0.0.1 only. */
+  /** Dashboard API. Off unless AGENT_API_TOKEN (16+ chars) is set. Binds to 127.0.0.1 unless AGENT_API_HOST says otherwise. */
   apiToken?: string;
   apiPort: number;
+  /** Interface the dashboard API listens on. Default 127.0.0.1; set 0.0.0.0 when a host proxies to it (Fly.io). */
+  apiHost: string;
   apiAllowOrigin?: string;
   /** Optional: Claude writes the plain-English explanations. Without it a deterministic template is used. */
   anthropicApiKey?: string;
@@ -62,6 +64,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     policyFile: env.POLICY_FILE ?? "./policy.json",
     apiToken: env.AGENT_API_TOKEN || undefined,
     apiPort: Number(env.AGENT_API_PORT ?? 8788),
+    apiHost: env.AGENT_API_HOST || "127.0.0.1",
     apiAllowOrigin: env.AGENT_API_ALLOW_ORIGIN || undefined,
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
     anthropicModel: env.ANTHROPIC_MODEL || undefined,

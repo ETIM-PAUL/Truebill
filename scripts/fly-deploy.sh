@@ -21,10 +21,11 @@ if ! fly volumes list -a "$APP" 2>/dev/null | grep -q truebill_data; then
   fly volumes create truebill_data -a "$APP" -r "$REGION" -s 1 --yes
 fi
 
-# The store URL is compiled into the app, so it has to be the final public address.
+# The store and agent URLs are compiled into the app, so they have to be the final public addresses.
 fly deploy -a "$APP" --ha=false \
   --build-arg "VITE_STORE_URL=${URL}" \
-  --build-arg "VITE_PUBLIC_URL=${URL}"
+  --build-arg "VITE_PUBLIC_URL=${URL}" \
+  --build-arg "VITE_AGENT_URL=https://${APP}-agent.fly.dev"
 
 echo
 echo "Deployed: ${URL}"

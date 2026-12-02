@@ -1,0 +1,46 @@
+# TrueBill AI payer on Fly.io. Deploy with scripts/fly-agent-deploy.sh <web-app-name>.
+# Secrets (AGENT_PRIVATE_KEY, AGENT_MNEMONIC, AGENT_API_TOKEN) are set by that script as Fly secrets.
+app = "truebill-agent"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile.agent"
+
+[env]
+  RPC_URL = "https://evm-testnet.qore.host"
+  CHAIN_ID = "9800"
+  BUSINESS_REGISTRY = "0xae8e059713990449bac08316fc94fdf0b97bd1f7"
+  INVOICE_ANCHOR = "0xa6557a36aa465131daba69f91a6023bfde98693b"
+  PAY_TOKEN = "0x97143B771D34ddb9130b807b135Ae675A5a963CA"
+  FROM_BLOCK = "11053863"
+  POLL_SECONDS = "10"
+  # Logs, scan position and policy survive restarts on the volume.
+  LOG_FILE = "/data/decisions.jsonl"
+  STATE_FILE = "/data/agent-state.json"
+  POLICY_FILE = "/data/policy.json"
+  AGENT_API_HOST = "0.0.0.0"
+  AGENT_API_PORT = "8080"
+  # STORE_ORIGINS and AGENT_API_ALLOW_ORIGIN come from the web app's name; the deploy script passes them.
+
+[mounts]
+  source = "truebill_agent_data"
+  destination = "/data"
+
+# The dashboard API. The agent itself needs no inbound traffic but must never be stopped, so it stays running.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "15s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

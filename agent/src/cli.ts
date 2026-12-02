@@ -41,13 +41,14 @@ if (cfg.apiToken) {
       return { address: account.address, dryRun: cfg.dryRun, explainer: cfg.anthropicApiKey ? "claude" : "template", lastBlock: state.load().lastBlock, paid: count("PAID"), held: count("HOLD"), rejected: count("REJECTED"), skipped: count("SKIPPED") };
     },
   });
-  api.listen(cfg.apiPort, "127.0.0.1", () => console.log(`Dashboard API on http://127.0.0.1:${cfg.apiPort} (token required)`));
+  api.listen(cfg.apiPort, cfg.apiHost, () => console.log(`Dashboard API on http://${cfg.apiHost}:${cfg.apiPort} (token required)`));
 } else {
   console.log("AGENT_API_TOKEN not set: dashboard API is OFF.");
 }
 console.log(`TrueBill agent ${account.address}${cfg.dryRun ? " (DRY RUN: will not pay)" : ""}. Polling every ${cfg.pollSeconds}s. Ctrl+C to stop.`);
 let stop = false;
 process.on("SIGINT", () => { stop = true; });
+process.on("SIGTERM", () => { stop = true; process.exit(0); }); // a host stopping the machine
 while (!stop) {
   try {
     const s = await agent.runOnce();

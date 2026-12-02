@@ -37,6 +37,10 @@ export function readDecisions(file: string, limit: number): DecisionEntry[] {
   return out;
 }
 
+/** Wrong-token attempts allowed per client address per window before it is shut out. The token is the only gate to the payment limits. */
+const MAX_BAD_TOKENS = 10;
+const BAD_TOKEN_WINDOW_MS = 10 * 60 * 1000;
+
 const safeEqual = (a: string, b: string) => {
   const A = Buffer.from(a), B = Buffer.from(b);
   return A.length === B.length && timingSafeEqual(A, B);
@@ -46,6 +50,8 @@ const safeEqual = (a: string, b: string) => {
 export function createAgentApi(o: ApiOptions): http.Server {
   if (!o.token || o.token.length < 16) throw new Error("AGENT_API_TOKEN must be at least 16 characters.");
   const origin = o.allowOrigin ?? "http://localhost:5173";
+  const failures = new Map<string, number[]>();
+  const clientOf = (req: http.IncomingMessage) => String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "?");
   return http.createServer(async (req, res) => {
     const send = (status: number, body: unknown) => {
       res.writeHead(status, {
@@ -59,8 +65,18 @@ export function createAgentApi(o: ApiOptions): http.Server {
       res.end(JSON.stringify(body));
     };
     if (req.method === "OPTIONS") return send(204, {});
+    if (req.method === "GET" && (req.url ?? "").split("?")[0] === "/health") return send(200, { ok: true }); // for the host's health check; reveals nothing
+    const now = Date.now();
+    const client = clientOf(req);
+    const recent = (failures.get(client) ?? []).filter((t) => now - t < BAD_TOKEN_WINDOW_MS);
+    if (recent.length >= MAX_BAD_TOKENS) return send(429, { error: "Too many wrong tokens. Try again later." });
     const auth = req.headers.authorization ?? "";
-    if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), o.token)) return send(401, { error: "Wrong or missing access token." });
+    if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), o.token)) {
+      recent.push(now);
+      failures.set(client, recent);
+      if (failures.size > 5_000) for (const [k, v] of failures) if (!v.some((t) => now - t < BAD_TOKEN_WINDOW_MS)) failures.delete(k);
+      return send(401, { error: "Wrong or missing access token." });
+    }
 
     const url = new URL(req.url ?? "/", "http://x");
     try {

@@ -1,0 +1,12 @@
+# syntax=docker/dockerfile:1
+# The TrueBill AI payer on Fly.io. Secrets (key, phrase, dashboard token) are Fly secrets, never baked into the image.
+FROM node:22-slim
+ARG PNPM_VERSION=12.11.2
+RUN npm install -g pnpm@${PNPM_VERSION}
+WORKDIR /repo
+COPY . .
+RUN pnpm install --frozen-lockfile --filter "truebill-agent..." \
+ && pnpm --filter "truebill-agent..." build
+ENV NODE_ENV=production
+# Runs as root on purpose: a Fly volume mounts root-owned, and the machine is an isolated VM.
+CMD ["pnpm", "--filter", "truebill-agent", "start"]

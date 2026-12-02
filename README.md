@@ -171,22 +171,24 @@ The ML-DSA-87 binding signatures for registering Acme, the customer and the look
 
 ## Deploying (Fly.io)
 
-One Fly machine serves the app, the envelope store (on a 1 GB volume) and the REST proxy the app needs. The AI agent is **not** deployed: it holds a private key, so it runs on your own machine.
+Two Fly apps, so the website holds no secrets:
+
+| App | What it runs | Secrets |
+| --- | --- | --- |
+| `<name>` | The app, the envelope store (1 GB volume) and the REST proxy | none |
+| `<name>-agent` | The AI payer and its dashboard API (1 GB volume for its log, scan position and policy) | `AGENT_PRIVATE_KEY`, `AGENT_MNEMONIC`, `AGENT_API_TOKEN` as Fly secrets |
 
 ```bash
 fly auth login
-scripts/fly-deploy.sh <app-name>      # creates the app and volume if missing, then deploys
-curl https://<app-name>.fly.dev/health
+scripts/fly-deploy.sh <name>           # website + store
+# stop any agent running on your own machine first: two agents on one key would race
+scripts/fly-agent-deploy.sh <name>     # agent; reads its secrets from agent/.env, never prints them
+curl https://<name>.fly.dev/health https://<name>-agent.fly.dev/health
 ```
 
-The contract addresses are the public testnet ones in `fly.toml`. After deploying, point your local agent at the public store and let the hosted app talk to it, in `agent/.env`:
+Then open `https://<name>.fly.dev/#/agent` and paste `AGENT_API_TOKEN`. Contract addresses are the public testnet ones in `fly.toml` and `fly.agent.toml`.
 
-```
-STORE_ORIGINS=http://localhost:8787,https://<app-name>.fly.dev
-AGENT_API_ALLOW_ORIGIN=https://<app-name>.fly.dev
-```
-
-Anyone can upload ciphertext to the store, so uploads are limited per IP and the volume is capped. Invoices created on the hosted app are stored there; the three older demo invoices still point at `localhost`.
+Because the agent's dashboard is on the internet, its token must be 32+ characters, wrong tokens are throttled per IP (10 per 10 minutes), and it only accepts browser calls from your app's origin. The agent key is a dedicated, low-value **testnet** key. Anyone can upload ciphertext to the store, so uploads are limited per IP and the volume is capped. The three older demo invoices still point at `localhost`; invoices created on the hosted app are stored on Fly.
 
 ## Testing and assurance
 

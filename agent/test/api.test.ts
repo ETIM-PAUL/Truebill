@@ -60,3 +60,33 @@ describe("agent dashboard API", () => {
     expect((await fetch(base + "/wallet", { headers: H })).status).toBe(404);
   });
 });
+
+describe("agent dashboard API on the public internet", () => {
+  const open = async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "tb-api2-"));
+    const s = createAgentApi({ token: TOKEN, logFile: path.join(d, "l.jsonl"), policy: new FilePolicy(path.join(d, "p.json")), status: () => ({ address: A }) });
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    return { s, d, url: `http://127.0.0.1:${(s.address() as AddressInfo).port}` };
+  };
+  it("answers /health without a token and reveals nothing", async () => {
+    const { s, d, url } = await open();
+    const r = await fetch(url + "/health");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+    s.close(); fs.rmSync(d, { recursive: true, force: true });
+  });
+  it("shuts a client out after 10 wrong tokens, even if the next one is right", async () => {
+    const { s, d, url } = await open();
+    for (let i = 0; i < 10; i++) expect((await fetch(url + "/status", { headers: { authorization: "Bearer wrong-wrong-wrong-" + i } })).status).toBe(401);
+    expect((await fetch(url + "/status", { headers: { authorization: "Bearer wrong-again-again-xx" } })).status).toBe(429);
+    expect((await fetch(url + "/status", { headers: H })).status).toBe(429);
+    s.close(); fs.rmSync(d, { recursive: true, force: true });
+  });
+  it("counts clients separately by the host's client-ip header", async () => {
+    const { s, d, url } = await open();
+    for (let i = 0; i < 10; i++) await fetch(url + "/status", { headers: { "fly-client-ip": "1.1.1.1", authorization: "Bearer bad-bad-bad-bad-" + i } });
+    expect((await fetch(url + "/status", { headers: { "fly-client-ip": "1.1.1.1", ...H } })).status).toBe(429);
+    expect((await fetch(url + "/status", { headers: { "fly-client-ip": "2.2.2.2", ...H } })).status).toBe(200);
+    s.close(); fs.rmSync(d, { recursive: true, force: true });
+  });
+});

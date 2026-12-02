@@ -1,0 +1,23 @@
+# Used only for Dockerfile.agent. Keeps every secret and local runtime file out of the build context.
+**/node_modules
+**/dist
+.git
+.github
+docs
+contracts
+packages/pqc-spike
+app/*
+!app/package.json
+deploy/*
+!deploy/package.json
+*.md
+TrueBill*
+**/.env
+**/.env.*
+!**/.env.example
+# Only the agent's code, not its local logs, state or policy.
+agent/*
+!agent/package.json
+!agent/tsconfig.json
+!agent/src
+agent/src/**/*.jsonl
