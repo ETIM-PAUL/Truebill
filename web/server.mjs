@@ -1,7 +1,7 @@
 // TrueBill web server for Fly.io: static app + envelope store + REST proxy, one process, no dependencies.
 //   /            the built app (SPA fallback to index.html)
 //   /e/<sha256>  envelope store (PUT/GET), data on a volume
-//   /lcd-testnet, /lcd-mainnet   GET-only proxy to QoreChain REST (the public REST nodes send no CORS headers)
+//   /lcd-testnet, /lcd-mainnet   proxy to QoreChain REST: GET, plus POST of an already-signed transaction to /cosmos/tx/v1beta1/txs or .../simulate only (the public REST nodes send no CORS headers)
 //   /health
 import fs from "node:fs";
 import http from "node:http";
@@ -31,28 +31,54 @@ const SECURITY = {
 };
 
 // Anyone can upload ciphertext, so uploads are rate limited per client IP (Fly sets fly-client-ip).
-const hits = new Map();
-function limited(req) {
-  const ip = String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "?");
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < PUT_WINDOW_MS);
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 10_000) for (const [k, v] of hits) if (!v.some((t) => now - t < PUT_WINDOW_MS)) hits.delete(k);
-  return recent.length > PUT_LIMIT;
+function rateLimiter(limit) {
+  const hits = new Map();
+  return (req) => {
+    const ip = String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "?");
+    const now = Date.now();
+    const recent = (hits.get(ip) ?? []).filter((t) => now - t < PUT_WINDOW_MS);
+    recent.push(now);
+    hits.set(ip, recent);
+    if (hits.size > 10_000) for (const [k, v] of hits) if (!v.some((t) => now - t < PUT_WINDOW_MS)) hits.delete(k);
+    return recent.length > limit;
+  };
 }
+const limited = rateLimiter(PUT_LIMIT);
+// Broadcasting a signed transaction is the one write the REST proxy forwards. The transaction is already signed, so this
+// adds no power; the limit just keeps the proxy from being used as a free relay.
+const broadcastLimited = rateLimiter(Number(process.env.BROADCAST_LIMIT ?? 60));
+// Broadcast and simulate: both take an already-signed transaction and neither can do anything its signer could not.
+const BROADCAST_PATHS = new Set(["/cosmos/tx/v1beta1/txs", "/cosmos/tx/v1beta1/simulate"]);
+const MAX_TX_BYTES = 64 * 1024;
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { ...SECURITY, ...headers });
   res.end(body);
 }
 
+async function readBody(req, max) {
+  const chunks = [];
+  let n = 0;
+  for await (const c of req) {
+    n += c.length;
+    if (n > max) throw new Error("too large");
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function proxyRest(req, res, prefix, rest) {
-  if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "method not allowed", { "content-type": "text/plain" });
   const rel = req.url.slice(prefix.length);
   if (!rel.startsWith("/")) return send(res, 404, "not found", { "content-type": "text/plain" });
+  const isBroadcast = req.method === "POST" && BROADCAST_PATHS.has(rel.split("?")[0]);
+  if (req.method !== "GET" && req.method !== "HEAD" && !isBroadcast) return send(res, 405, "method not allowed", { "content-type": "text/plain" });
+  let reqBody;
+  if (isBroadcast) {
+    if (broadcastLimited(req)) { req.resume(); return send(res, 429, "too many transactions, try again later", { "content-type": "text/plain" }); }
+    try { reqBody = await readBody(req, MAX_TX_BYTES); } catch { return send(res, 413, "transaction too large", { "content-type": "text/plain" }); }
+  }
   try {
-    const r = await fetch(rest + rel, { method: req.method, signal: AbortSignal.timeout(10_000), headers: { accept: "application/json" } });
+    const r = await fetch(rest + rel, { method: req.method, body: reqBody, signal: AbortSignal.timeout(isBroadcast ? 30_000 : 10_000), headers: isBroadcast ? { accept: "application/json", "content-type": "application/json" } : { accept: "application/json" } });
     const body = Buffer.from(await r.arrayBuffer());
     send(res, r.status, req.method === "HEAD" ? undefined : body, { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
   } catch {

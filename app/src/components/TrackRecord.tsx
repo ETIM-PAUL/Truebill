@@ -3,6 +3,7 @@ import { usePublicClient } from "wagmi";
 import type { Address } from "viem";
 import { ANCHOR_FROM_BLOCK, INVOICE_ANCHOR } from "../lib/config";
 import { describeRecord, loadSupplierRecord, type RecordSummary } from "../lib/reputation";
+import { crossVmSource } from "../lib/crossvm";
 
 const cache = new Map<string, { at: number; summary: RecordSummary }>();
 const TTL_MS = 60_000;
@@ -20,7 +21,7 @@ export function TrackRecord({ issuer }: { issuer: Address }) {
     if (!client || !INVOICE_ANCHOR) return;
     setSummary(null);
     setFailed(false);
-    loadSupplierRecord(client as never, INVOICE_ANCHOR, issuer, ANCHOR_FROM_BLOCK)
+    loadSupplierRecord(client as never, INVOICE_ANCHOR, issuer, ANCHOR_FROM_BLOCK, crossVmSource)
       .then((r) => {
         const s = describeRecord(r);
         cache.set(issuer.toLowerCase(), { at: Date.now(), summary: s });

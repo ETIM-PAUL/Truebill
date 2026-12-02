@@ -11,23 +11,14 @@ import {
 } from "@qorechain/sdk";
 import type { Net } from "./network.js";
 import {
-  DEFAULT_PLAN, buildOpenWindowTx, feeFor, fetchAccountSeq, parseAccountSeq, restBroadcaster, signerFor,
+  DEFAULT_PLAN, buildOpenWindowTx, buildRegisterTx, feeFor, fetchAccountSeq, parseAccountSeq, restBroadcaster,
   type AccountSeq, type BuiltNativeTx, type NativePlan,
 } from "truebill-native";
 
-export { DEFAULT_PLAN, buildOpenWindowTx, fetchAccountSeq, parseAccountSeq, restBroadcaster };
+export { DEFAULT_PLAN, buildOpenWindowTx, buildRegisterTx, fetchAccountSeq, parseAccountSeq, restBroadcaster };
 export type { AccountSeq, BuiltNativeTx, NativePlan };
 
 type Fetch = typeof fetch;
-
-/** Builds (does NOT broadcast) the registration tx for an account. Pure given its inputs: used by tests and `--dry-run`. */
-export async function buildRegisterTx(net: Net, mnemonic: string, seq: AccountSeq, fee: ReturnType<typeof calculateFee>, signBytesVersion?: "v1" | "v2"): Promise<BuiltNativeTx> {
-  const { account, signer } = await signerFor(net, mnemonic, "classical", signBytesVersion);
-  const pubkey = Buffer.from(account.publicKey.replace(/^0x/, ""), "hex");
-  const proofOfPossession = signProofOfPossession({ chainId: net.cosmosChainId!, account: account.cosmos, keypair: account.pqc });
-  const msg = buildRegisterPqcKeyMsg(account.cosmos, { pqcKeypair: account.pqc, ecdsaPubkey: new Uint8Array(pubkey), proofOfPossession });
-  return { account, signer, params: { chainId: net.cosmosChainId!, accountNumber: seq.accountNumber, sequence: seq.sequence, fee, messages: [msg], memo: "truebill: register ML-DSA-87 key" } };
-}
 
 export interface PrepareResult {
   registered: "already" | "sent" | "skipped";

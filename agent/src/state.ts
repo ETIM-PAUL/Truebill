@@ -20,6 +20,8 @@ export interface Item {
 export interface AgentState {
   /** Highest block fully scanned for events. */
   lastBlock: string;
+  /** Highest height fully searched for post-quantum-lane (cross-VM) anchor calls, which emit no EVM logs. */
+  lastCosmosHeight?: string;
   items: Record<string, Item>;
 }
 

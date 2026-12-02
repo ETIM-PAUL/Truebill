@@ -22,6 +22,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "truebill-envelope": "workspace:*",
+    "truebill-native": "workspace:*",
     "truebill-verify": "workspace:*",
     "viem": "~2.53.1",
     "wagmi": "^2.19.5"

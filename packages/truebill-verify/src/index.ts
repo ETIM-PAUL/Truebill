@@ -9,6 +9,7 @@
 import { formatAmount, invoiceHash, parseAmount, verifyInvoiceSignature, bytesEqual, type Invoice } from "truebill-envelope";
 import type { Lookalike } from "./lookalike.js";
 
+export { anchorsFromCalls, invoiceKeyOf, registrationsFromCalls, type AnchoredFromCall, type CrossVmCall, type CrossVmSource, type RegisteredFromCall } from "./crossvm.js";
 export { assessName, findLookalikes, nameSkeleton, needsAttention, type DirectoryEntry, type Lookalike, type NameAssessment, type NameStatus } from "./lookalike.js";
 
 export type CheckId = 1 | 2 | 3 | 4 | 5 | 6;

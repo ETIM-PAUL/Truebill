@@ -83,6 +83,27 @@ describe("loadSupplierRecord", () => {
     expect(r.partial).toBe(true);
     expect(c.reads()).toBe(200);
   });
+  it("also counts invoices sent through the post-quantum lane, which emit no EVM logs", async () => {
+    const { encodeFunctionData, keccak256, parseAbi, stringToBytes } = await import("viem");
+    const abi = parseAbi(["function anchor(bytes32 invoiceId, address customer, bytes32 invoiceHash, uint128 amount, string ciphertextURI, bytes sig)"]);
+    const data = encodeFunctionData({ abi, functionName: "anchor", args: [keccak256(stringToBytes("PQ-1")), ("0x" + "5".repeat(40)) as never, ("0x" + "1".repeat(32 * 2)) as never, 1n, "u", "0x00"] });
+    const issuer = ("0x" + "9".repeat(40)) as never;
+    const c = fake(0);
+    c.getContractEvents = async () => [];
+    const reads: string[] = [];
+    c.readContract = (async ({ args }: { args: [string] }) => { reads.push(args[0]); return { customer: "0x" + "5".repeat(40), amount: 1n, anchoredAt: 1_000n, paidAt: 0n, paidVia: 0, disputed: false }; }) as never;
+    const crossVm = async () => ({ scannedTo: 9, calls: [
+      { height: 1, txHash: "T", sender: "0x" + "9".repeat(40), data },
+      { height: 2, txHash: "U", sender: "0x" + "8".repeat(40), data }, // someone else's invoice
+    ] });
+    const r = await loadSupplierRecord(c as never, "0x" + "5".repeat(40) as never, issuer, 0n, crossVm);
+    expect(r.issued).toBe(1);
+    expect(reads).toHaveLength(1);
+  });
+  it("a failing post-quantum-lane search rejects instead of reporting a shorter history", async () => {
+    const c = fake(1);
+    await expect(loadSupplierRecord(c as never, "0x" + "5".repeat(40) as never, ISSUER, 0n, async () => { throw new Error("search down"); })).rejects.toThrow("search down");
+  });
   it("skips keys that turn out not to exist", async () => {
     const r = await loadSupplierRecord(fake(3, (i) => (i === 2 ? { anchoredAt: 0n } : {})) as never, "0x" + "5".repeat(40) as never, ISSUER, 0n);
     expect(r.issued).toBe(2);

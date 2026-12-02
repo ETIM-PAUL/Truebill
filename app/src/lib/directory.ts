@@ -1,6 +1,7 @@
 import type { Address } from "viem";
 import { viemBusinessDirectory, type BusinessDirectory } from "truebill-verify/viem";
 import { ANCHOR_FROM_BLOCK } from "./config";
+import { crossVmSource } from "./crossvm";
 
 let cached: { client: unknown; registry: Address; dir: BusinessDirectory } | null = null;
 
@@ -10,7 +11,7 @@ let cached: { client: unknown; registry: Address; dir: BusinessDirectory } | nul
  */
 export function registryDirectory(client: unknown, registry: Address): BusinessDirectory {
   if (!cached || cached.client !== client || cached.registry !== registry) {
-    cached = { client, registry, dir: viemBusinessDirectory(client as never, registry, ANCHOR_FROM_BLOCK > 20n ? ANCHOR_FROM_BLOCK - 20n : 0n) };
+    cached = { client, registry, dir: viemBusinessDirectory(client as never, registry, ANCHOR_FROM_BLOCK > 20n ? ANCHOR_FROM_BLOCK - 20n : 0n, crossVmSource) };
   }
   return cached.dir;
 }

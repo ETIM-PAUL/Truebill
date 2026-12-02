@@ -1,6 +1,7 @@
 import { describePayError } from "./payError";
 import { deriveBusinessKeys, formatAmount, getEnvelope, openInvoice, parseAmount, EnvelopeError, type Invoice, type SealKeyPair } from "truebill-envelope";
 import { verifyInvoice, type ChainReader, type VerifyResult } from "truebill-verify";
+import { anchorsFromCalls, type CrossVmSource } from "truebill-verify";
 import { encodeFunctionData, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
 import { invoiceAnchorAgentAbi } from "./abi.js";
 import { classifyEnvelopeProblem, decide, type Decision } from "./decide.js";
@@ -24,6 +25,11 @@ export interface AgentDeps {
    * succeed or fail together.
    */
   pqSender?: (calls: { to: Address; data: Hex }[]) => Promise<string>;
+  /**
+   * Finds invoices that suppliers sent with a post-quantum-signed native transaction. QoreChain's eth_getLogs does not return
+   * the events of those calls, so they are found by searching transactions for calls to the anchor. Optional.
+   */
+  crossVm?: CrossVmSource;
   /** The address the agent pays from; invoices must be addressed to it. */
   address: Address;
   /** Agent's ML-KEM key pair (from its recovery phrase) for opening envelopes. */
@@ -107,6 +113,24 @@ export class Agent {
       st.lastBlock = to.toString(); // advance only after the window was read successfully
       d.state.save(st);
       from = to + 1n;
+    }
+
+    // Invoices sent through the post-quantum lane never show up in the log scan above.
+    if (d.crossVm) {
+      try {
+        const startHeight = st.lastCosmosHeight !== undefined ? Number(st.lastCosmosHeight) + 1 : Number(d.fromBlock ?? 0n);
+        const { calls, scannedTo } = await d.crossVm(d.anchor, startHeight);
+        for (const a of anchorsFromCalls(calls)) {
+          if (a.customer !== d.address.toLowerCase() || st.items[a.key]) continue;
+          st.items[a.key] = { key: a.key, uri: a.ciphertextURI, status: "NEW", attempts: 0 };
+          newInvoices++;
+        }
+        st.lastCosmosHeight = String(scannedTo); // only after the whole search succeeded
+        d.state.save(st);
+      } catch (e) {
+        // Not fatal: invoices already known are still processed, and the same range is searched again next poll.
+        console.error("post-quantum-lane invoice search failed (will retry):", e instanceof Error ? e.message : e);
+      }
     }
 
     const summary: RunSummary = { scannedTo: head, newInvoices, paid: 0, held: 0, rejected: 0, skipped: 0 };

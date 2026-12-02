@@ -2,9 +2,9 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { classifyEvmWindowRejection } from "@qorechain/evm";
 import { BaseError, ContractFunctionRevertedError, type Address, type Hex } from "viem";
 import { useCallback, useEffect, useState } from "react";
-import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
 import { EnvelopeError, formatAmount, openInvoice, parseAmount, type Invoice } from "truebill-envelope";
-import { assessName, needsAttention, verifyInvoice, type VerifyResult } from "truebill-verify";
+import { anchorsFromCalls, assessName, needsAttention, verifyInvoice, type VerifyResult } from "truebill-verify";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
 import { ANCHOR_FROM_BLOCK, BUSINESS_REGISTRY, CHAIN_ID, CURRENCY, EXPLORER, INVOICE_ANCHOR, PAY_TOKEN, TRUSTED_STORE_ORIGINS } from "../lib/config";
 import { viemChainReader } from "../lib/chainReader";
@@ -15,7 +15,10 @@ import { scanLogs } from "../lib/logScan";
 import { ChecksList, NameNotice } from "./Checks";
 import { TrackRecord } from "./TrackRecord";
 import { registryDirectory } from "../lib/directory";
+import { crossVmSource } from "../lib/crossvm";
 import { buildInvoiceFile } from "../lib/publicVerify";
+import { explainPq, pqSubmit, pqTxUrl, type ContractCall } from "../lib/pq";
+import { PhraseAccountPanel, SigningChoice, useActor } from "../lib/signing";
 
 type Item =
   | { state: "ok"; key: Hex; uri: string; invoice: Invoice; signature: Uint8Array; result: VerifyResult }
@@ -51,13 +54,11 @@ function explain(e: unknown): string {
 }
 
 export function Inbox() {
-  const { address, chainId, isConnected } = useAccount();
   const { switchChain } = useSwitchChain();
   const publicClient = usePublicClient();
   const { phrase, setPhrase, kemIndex, setKemIndex, phraseOk, wordCount, keys } = useKeys();
-
-  const wrongChain = isConnected && chainId !== CHAIN_ID;
-  const connected = isConnected && !wrongChain;
+  // The account invoices are addressed to: the connected wallet, or (post-quantum mode) the account derived from the phrase.
+  const { address, isPhrase, wrongChain, connected } = useActor(phraseOk ? phrase : null);
   const ready = connected && !!keys && !!INVOICE_ANCHOR && !!BUSINESS_REGISTRY;
 
   const [items, setItems] = useState<Item[] | null>(null);
@@ -92,7 +93,16 @@ export function Inbox() {
         (r) => publicClient.getContractEvents({ address: INVOICE_ANCHOR, abi: invoiceAnchorAbi, eventName: "InvoiceAnchored", args: { customer: address }, fromBlock: r.from, toBlock: r.to }),
       );
       const seen = new Set<string>();
-      const found = logs.filter((l) => !seen.has(l.args.key as string) && !!seen.add(l.args.key as string)).map((l) => ({ key: l.args.key as Hex, uri: l.args.ciphertextURI as string })).reverse(); // newest first, each invoice once
+      const fromLogs = logs.filter((l) => !seen.has(l.args.key as string) && !!seen.add(l.args.key as string)).map((l) => ({ key: l.args.key as Hex, uri: l.args.ciphertextURI as string }));
+      // Invoices a supplier sent with a post-quantum-signed transaction emit no EVM logs; find them by their calls.
+      const viaPq: { key: Hex; uri: string }[] = [];
+      try {
+        const { calls } = await crossVmSource(INVOICE_ANCHOR, Number(ANCHOR_FROM_BLOCK));
+        for (const a of anchorsFromCalls(calls)) if (a.customer === address.toLowerCase() && !seen.has(a.key) && !!seen.add(a.key)) viaPq.push({ key: a.key, uri: a.ciphertextURI });
+      } catch {
+        setLoadError("Could not check for invoices sent with post-quantum signatures. The rest are shown; refresh to retry.");
+      }
+      const found = [...fromLogs, ...viaPq].reverse(); // newest first, each invoice once
       setItems(await Promise.all(found.map((f) => verifyOne(f.key, f.uri))));
     } catch (e) {
       setItems(null);
@@ -116,15 +126,16 @@ export function Inbox() {
       )}
 
       <section className="step">
-        <h2><span className={`num ${connected ? "done" : ""}`}>{connected ? "✓" : 1}</span> Connect your wallet</h2>
-        <ConnectButton />
+        <h2><span className={`num ${connected ? "done" : ""}`}>{connected ? "✓" : 1}</span> {isPhrase ? "Your account" : "Connect your wallet"}</h2>
+        <SigningChoice />
+        {isPhrase ? <PhraseAccountPanel phrase={phraseOk ? phrase : null} /> : <ConnectButton />}
         {wrongChain && (
           <div className="banner warn" role="alert">Your wallet is on the wrong network.{" "}
             <button className="secondary" type="button" onClick={() => switchChain({ chainId: CHAIN_ID })}>Switch to QoreChain testnet</button></div>
         )}
       </section>
 
-      <section className={`step ${connected ? "" : "locked"}`}>
+      <section className={`step ${connected || isPhrase ? "" : "locked"}`}>
         <h2><span className={`num ${keys ? "done" : ""}`}>{keys ? "✓" : 2}</span> Unlock your encryption key</h2>
         <label htmlFor="inbox-phrase">Your 24-word recovery phrase</label>
         <textarea id="inbox-phrase" autoComplete="off" spellCheck={false} value={phrase} onChange={(e) => setPhrase(e.target.value)} />
@@ -138,6 +149,7 @@ export function Inbox() {
         <Detail
           item={sel}
           account={address as Address}
+          pqPhrase={isPhrase ? phrase : undefined}
           onBack={() => setSelected(null)}
           onChanged={async () => { const fresh = await verifyOne(sel.key, sel.uri); setItems((cur) => cur?.map((i) => (i.key === sel.key ? fresh : i)) ?? cur); }}
         />
@@ -199,8 +211,8 @@ function Row({ item, onOpen }: { item: Extract<Item, { state: "ok" }>; onOpen: (
   );
 }
 
-function Detail({ item, account, onBack, onChanged }: {
-  item: Extract<Item, { state: "ok" }>; account: Address; onBack: () => void; onChanged: () => Promise<void>;
+function Detail({ item, account, pqPhrase, onBack, onChanged }: {
+  item: Extract<Item, { state: "ok" }>; account: Address; /** Set in post-quantum mode: pay with a hybrid-signed native transaction from the phrase's account. */ pqPhrase?: string; onBack: () => void; onChanged: () => Promise<void>;
 }) {
   const { writeContractAsync: write } = useWriteContract();
   const { invoice, result } = item;
@@ -209,7 +221,7 @@ function Detail({ item, account, onBack, onChanged }: {
   const name = result.context.issuerName;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [paidTx, setPaidTx] = useState<Hex | null>(null);
+  const [paidTx, setPaidTx] = useState<string | null>(null);
   // Every check can pass for a look-alike sender, so a shared or unconfirmed name needs the person's say-so before paying.
   const nameDoubt = !!name && needsAttention(assessName({ name, verified: !!result.context.issuerVerified, lookalikes: result.context.lookalikes, unknown: result.context.lookalikesUnknown }).status);
   const [senderConfirmed, setSenderConfirmed] = useState(false);
@@ -223,6 +235,16 @@ function Detail({ item, account, onBack, onChanged }: {
       const balance = await publicClient.readContract({ address: PAY_TOKEN, abi: erc20Abi, functionName: "balanceOf", args: [account] });
       if (balance < amount) throw new Error(`Your ${CURRENCY} balance (${formatAmount(balance)}) is lower than the invoice total (${invoice.total}).`);
       const allowance = await publicClient.readContract({ address: PAY_TOKEN, abi: erc20Abi, functionName: "allowance", args: [account, INVOICE_ANCHOR] });
+      if (pqPhrase) {
+        // Approve (only if needed) and pay in ONE post-quantum-signed transaction. The contract still pays only the registered payout.
+        const calls: ContractCall[] = [];
+        if (allowance < amount) calls.push({ address: PAY_TOKEN, abi: erc20Abi as never, functionName: "approve", args: [INVOICE_ANCHOR, amount] });
+        calls.push({ address: INVOICE_ANCHOR, abi: invoiceAnchorAbi as never, functionName: "pay", args: [item.key] });
+        const hash = await pqSubmit(pqPhrase, calls, setBusy);
+        setPaidTx(hash);
+        await onChanged();
+        return;
+      }
       if (allowance < amount) {
         setBusy(`Approve exactly ${invoice.total} ${CURRENCY} in your wallet…`);
         const ah = await write({ address: PAY_TOKEN, abi: erc20Abi, functionName: "approve", args: [INVOICE_ANCHOR, amount], chainId: CHAIN_ID });
@@ -237,7 +259,7 @@ function Detail({ item, account, onBack, onChanged }: {
       setPaidTx(ph);
       await onChanged();
     } catch (e) {
-      setError(explain(e));
+      setError(pqPhrase ? explainPq(e) : explain(e));
     } finally {
       setBusy(null);
     }
@@ -291,7 +313,7 @@ function Detail({ item, account, onBack, onChanged }: {
       </div>
       {busy && <p className="hint" role="status">{busy}</p>}
       {error && <div className="banner bad" role="alert">{error}</div>}
-      {paidTx && <div className="banner ok" role="status">Paid. <a href={`${EXPLORER}/tx/${paidTx}`} target="_blank" rel="noreferrer">View transaction</a></div>}
+      {paidTx && <div className="banner ok" role="status">Paid. <a href={pqPhrase ? pqTxUrl(paidTx) : `${EXPLORER}/tx/${paidTx}`} target="_blank" rel="noreferrer">View transaction</a>{pqPhrase && <> <span className="badge green">Post-quantum signed</span></>}</div>}
     </section>
   );
 }

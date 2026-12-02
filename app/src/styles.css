@@ -264,3 +264,6 @@ ul.checks.compact .mark { width: 22px; height: 22px; font-size: .75rem; }
 .track.established { border-left-color: var(--ok); }
 .track.caution { border-left-color: var(--warn); }
 .track .hint { margin-bottom: 0; }
+fieldset.choice { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px 6px; margin: 0 0 16px; }
+fieldset.choice legend { padding: 0 6px; font-weight: 700; }
+fieldset.choice label.check { margin: 8px 0; }

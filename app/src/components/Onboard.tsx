@@ -3,13 +3,15 @@ import { classifyEvmWindowRejection } from "@qorechain/evm";
 import { bytesToHex, BaseError, ContractFunctionRevertedError, type Address } from "viem";
 import { useEffect, useMemo, useState } from "react";
 import {
-  useAccount, usePublicClient, useReadContract, useSwitchChain, useWaitForTransactionReceipt, useWriteContract,
+  usePublicClient, useReadContract, useSwitchChain, useWaitForTransactionReceipt, useWriteContract,
 } from "wagmi";
 import { deriveBusinessKeys, generateBusinessMnemonic, isValidMnemonic, type BusinessKeys } from "truebill-envelope";
 import { businessRegistryAbi } from "../abi/businessRegistry";
 import { fingerprint, isAddress0x, registerDigest, signDigest, validateName } from "../lib/binding";
 import { BUSINESS_REGISTRY, CHAIN_ID, EXPLORER } from "../lib/config";
 import { Readiness } from "./Readiness";
+import { explainPq, pqSubmit, pqTxUrl } from "../lib/pq";
+import { PhraseAccountPanel, SigningChoice, useActor } from "../lib/signing";
 
 const REVERTS: Record<string, string> = {
   AlreadyRegistered: "This account is already registered. Use a different account for another business.",
@@ -39,7 +41,6 @@ const pickTwo = (): [number, number] => {
 };
 
 export function Onboard() {
-  const { address, chainId, isConnected } = useAccount();
   const { switchChain } = useSwitchChain();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
@@ -63,6 +64,9 @@ export function Onboard() {
   const phraseValid = mode === "new" ? true : isValidMnemonic(imported) && phraseList.length === 24;
   const phraseReady = phraseValid && quizOk;
 
+  // The account that will own the business: the connected wallet, or (post-quantum mode) the account derived from this phrase.
+  const { address, isPhrase, wrongChain, connected } = useActor(phraseReady ? activePhrase : null);
+
   const keys = useMemo<BusinessKeys | null>(() => {
     if (!phraseReady) return null;
     try { return deriveBusinessKeys(activePhrase); } catch { return null; }
@@ -84,13 +88,11 @@ export function Onboard() {
   });
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
-  const receipt = useWaitForTransactionReceipt({ hash: txHash, chainId: CHAIN_ID });
+  const [txHash, setTxHash] = useState<string | undefined>();
+  const receipt = useWaitForTransactionReceipt({ hash: isPhrase ? undefined : (txHash as `0x${string}` | undefined), chainId: CHAIN_ID });
   useEffect(() => { if (receipt.isSuccess) void existing.refetch(); }, [receipt.isSuccess]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const wrongChain = isConnected && chainId !== CHAIN_ID;
   const registered = existing.data?.[1] === true;
-  const connected = isConnected && !wrongChain;
 
   async function register() {
     if (!keys || !address || !publicClient || !BUSINESS_REGISTRY || !isAddress0x(payout)) return;
@@ -111,17 +113,22 @@ export function Onboard() {
       setStatus("Signing with your ML-DSA-87 key…");
       const sig = signDigest(keys.signing.secretKey, digest);
 
+      const regArgs = [name, bytesToHex(keys.signing.publicKey), bytesToHex(keys.seal.mlkemPublicKey), payout as Address, sig] as const;
+      if (isPhrase) {
+        // One post-quantum-signed native transaction from the phrase's account; no wallet involved.
+        const hash = await pqSubmit(activePhrase, [{ address: BUSINESS_REGISTRY, abi: businessRegistryAbi as never, functionName: "register", args: regArgs }], setStatus);
+        setTxHash(hash);
+        setStatus(null);
+        void existing.refetch();
+        return;
+      }
       setStatus("Confirm the transaction in your wallet…");
-      const hash = await writeContractAsync({
-        address: BUSINESS_REGISTRY, abi: businessRegistryAbi, functionName: "register",
-        args: [name, bytesToHex(keys.signing.publicKey), bytesToHex(keys.seal.mlkemPublicKey), payout as Address, sig],
-        chainId: CHAIN_ID,
-      });
+      const hash = await writeContractAsync({ address: BUSINESS_REGISTRY, abi: businessRegistryAbi, functionName: "register", args: regArgs, chainId: CHAIN_ID });
       setTxHash(hash);
       setStatus("Waiting for QoreChain to confirm…");
     } catch (e) {
       setStatus(null);
-      setError(explain(e));
+      setError(isPhrase ? explainPq(e) : explain(e));
     }
   }
 
@@ -139,15 +146,16 @@ export function Onboard() {
       )}
 
       <section className={`step`}>
-        <h2><span className={`num ${connected ? "done" : ""}`}>{connected ? "✓" : 1}</span> Connect your wallet</h2>
-        <ConnectButton />
+        <h2><span className={`num ${connected ? "done" : ""}`}>{connected ? "✓" : 1}</span> {isPhrase ? "Your account" : "Connect your wallet"}</h2>
+        <SigningChoice />
+        {isPhrase ? <PhraseAccountPanel phrase={phraseReady ? activePhrase : null} /> : <ConnectButton />}
         {wrongChain && (
           <div className="banner warn" role="alert">
             Your wallet is on the wrong network.{" "}
             <button className="secondary" type="button" onClick={() => switchChain({ chainId: CHAIN_ID })}>Switch to QoreChain testnet</button>
           </div>
         )}
-        {connected && address && <Readiness address={address} chainId={CHAIN_ID} />}
+        {connected && address && !isPhrase && <Readiness address={address} chainId={CHAIN_ID} />}
       </section>
 
       {done && existing.data ? (
@@ -161,12 +169,12 @@ export function Onboard() {
             <dt>Payout address</dt><dd className="mono">{existing.data[0].payout}</dd>
             <dt>Signing key (ML-DSA-87)</dt><dd className="mono">{fingerprint(hexBytes(existing.data[0].mldsaPubKey))}</dd>
             <dt>Encryption key (ML-KEM-1024)</dt><dd className="mono">{fingerprint(hexBytes(existing.data[0].mlkemPubKey))}</dd>
-            {txHash && (<><dt>Transaction</dt><dd className="mono"><a href={`${EXPLORER}/tx/${txHash}`} target="_blank" rel="noreferrer">{txHash}</a></dd></>)}
+            {txHash && (<><dt>Transaction</dt><dd className="mono"><a href={isPhrase ? pqTxUrl(txHash) : `${EXPLORER}/tx/${txHash}`} target="_blank" rel="noreferrer">{txHash}</a>{isPhrase && <> <span className="badge green">Post-quantum signed</span></>}</dd></>)}
           </dl>
         </section>
       ) : (
         <>
-          <section className={`step ${connected ? "" : "locked"}`}>
+          <section className={`step ${connected || isPhrase ? "" : "locked"}`}>
             <h2><span className={`num ${phraseReady ? "done" : ""}`}>{phraseReady ? "✓" : 2}</span> Your recovery phrase</h2>
             <div className="tabs" role="group" aria-label="Phrase source">
               <button type="button" aria-pressed={mode === "new"} onClick={() => setMode("new")}>Create new</button>

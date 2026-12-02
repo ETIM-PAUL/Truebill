@@ -12,7 +12,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bytesToHex, createPublicClient, createTestClient, createWalletClient, defineChain, http, keccak256, stringToBytes, type Address, type Hex } from "viem";
+import { bytesToHex, createPublicClient, createTestClient, createWalletClient, defineChain, encodeFunctionData, http, keccak256, stringToBytes, type Address, type Hex } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { deriveBusinessKeys, generateBusinessMnemonic, newNonce, putEnvelope, sealInvoice, invoiceHash, type Invoice } from "truebill-envelope";
 import { viemChainReader } from "truebill-verify/viem";
@@ -382,6 +382,69 @@ describe.skipIf(!have)("agent loop on a real chain", () => {
       expect(s.paid).toBe(0);
       expect(l.entries.find((x) => x.invoiceId === inv.invoiceId)!.action).toBe("HOLD");
       await agent.runOnce(); // clean up
+    }, 120_000);
+  });
+
+  describe("invoices sent through the post-quantum lane (no EVM logs)", () => {
+    // The supplier anchors normally here, but the agent starts scanning AFTER that block, so only the cross-VM search can find it.
+    // The search is handed the same calldata a real cross-VM anchor call carries.
+    const anchorCall = (inv: Invoice, o: { customer?: Address } = {}) => (sealed: ReturnType<typeof sealInvoice>, uri: string, sender: Address) => ({
+      height: 1, txHash: "T", sender,
+      data: encodeFunctionData({ abi: anchorAbi as never, functionName: "anchor", args: [keccak256(stringToBytes(inv.invoiceId)), o.customer ?? agentAcct.address, bytesToHex(sealed.invoiceHash), U(Number(inv.total)), uri, bytesToHex(sealed.signature)] }),
+    });
+
+    it("finds, checks and pays an invoice that only the transaction search can see, once, and resumes after what it scanned", async () => {
+      const inv = invoice(acme.address, "21");
+      const sealed = sealInvoice({ invoice: inv, issuerSigningKey: acmeKeys.signing.secretKey, recipients: [{ mlkemPublicKey: agentKeys.seal.mlkemPublicKey }] });
+      const uri = await putEnvelope(STORE, sealed.envelope);
+      await send(1, anchor, anchorAbi, "anchor", [keccak256(stringToBytes(inv.invoiceId)), agentAcct.address, bytesToHex(sealed.invoiceHash), U(21), uri, bytesToHex(sealed.signature)]);
+      const searches: number[] = [];
+      const startBlock = (await pub.getBlockNumber()) + 1n; // the EVM log scan starts after the anchor, so it cannot see it
+      const l = new MemoryLog();
+      const a = new Agent({
+        publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
+        chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: l, state: new MemoryState(), blockChunk: 50n, allowedStoreOrigins: [STORE],
+        fromBlock: startBlock,
+        crossVm: async (_contract, from) => { searches.push(from); return { calls: [anchorCall(inv)(sealed, uri, acme.address.toLowerCase() as Address)], scannedTo: 500 + searches.length }; },
+      });
+      expect((await a.runOnce()).paid).toBe(1);
+      expect(l.entries.find((e) => e.invoiceId === inv.invoiceId)).toMatchObject({ action: "PAY", issuerName: "Acme Supplies" });
+      expect((await a.runOnce()).paid).toBe(0); // the same call returned again is not processed twice
+      expect(searches[0]).toBe(Number(startBlock)); // the first search starts where the agent was told to start
+      expect(searches[1]).toBe(502); // the next one resumes after what the first scanned (501) + 1
+    }, 120_000);
+
+    it("ignores calls addressed to someone else, and calls that are not anchors", async () => {
+      const inv = invoice(acme.address, "22");
+      const sealed = sealInvoice({ invoice: inv, issuerSigningKey: acmeKeys.signing.secretKey, recipients: [{ mlkemPublicKey: agentKeys.seal.mlkemPublicKey }] });
+      const l = new MemoryLog();
+      const a = new Agent({
+        publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
+        chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: l, state: new MemoryState(), blockChunk: 50n, allowedStoreOrigins: [STORE],
+        fromBlock: (await pub.getBlockNumber()) + 1n,
+        crossVm: async () => ({ scannedTo: 9, calls: [anchorCall(inv, { customer: scammer.address })(sealed, "https://x/e/y", acme.address.toLowerCase() as Address), { height: 1, txHash: "T", sender: acme.address, data: "0xdeadbeef" }] }),
+      });
+      const s = await a.runOnce();
+      expect(s).toMatchObject({ newInvoices: 0, paid: 0 });
+      expect(l.entries).toHaveLength(0);
+    }, 120_000);
+
+    it("a failing search is not fatal and does not advance past what was not scanned", async () => {
+      let fail = true;
+      const froms: number[] = [];
+      const st = new MemoryState();
+      const a = new Agent({
+        publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
+        chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: new MemoryLog(), state: st, blockChunk: 50n, allowedStoreOrigins: [STORE],
+        fromBlock: (await pub.getBlockNumber()) + 1n,
+        crossVm: async (_c, from) => { froms.push(from); if (fail) throw new Error("search down"); return { calls: [], scannedTo: 77 }; },
+      });
+      await expect(a.runOnce()).resolves.toBeDefined();
+      expect(st.load().lastCosmosHeight).toBeUndefined();
+      fail = false;
+      await a.runOnce();
+      expect(st.load().lastCosmosHeight).toBe("77");
+      expect(froms[1]).toBe(froms[0]); // retried the same range
     }, 120_000);
   });
 

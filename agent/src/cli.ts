@@ -10,7 +10,7 @@ import { loadConfig } from "./config.js";
 import { JsonlLog } from "./log.js";
 import { FileState } from "./state.js";
 import { WindowKeeper, noWindowKeeper } from "./window.js";
-import { sendEvmCallsHybrid } from "truebill-native";
+import { listCrossVmCalls, sendEvmCallsHybrid } from "truebill-native";
 
 // agent/.env is read here (real environment variables win). Node >= 20.12.
 const envFile = process.env.ENV_FILE ?? ".env";
@@ -31,9 +31,10 @@ const windowKeeper = cfg.autoWindow ? new WindowKeeper({ net: { rest: cfg.restUr
 const net = { rest: cfg.restUrl, cosmosChainId: cfg.cosmosChainId };
 const agent = new Agent({
   publicClient: publicClient as never, walletClient, address: account.address,
+  crossVm: cfg.restUrl ? (contract, fromHeight) => listCrossVmCalls(net, contract, { fromHeight }) : undefined,
   pqSender: cfg.txLane === "pq" ? (calls) => sendEvmCallsHybrid(net, cfg.mnemonic, calls, { memo: "truebill agent payment" }) : undefined,
   keys: Agent.keysFromMnemonic(cfg.mnemonic, cfg.kemIndex),
-  chain: viemChainReader(publicClient, cfg.registry, cfg.anchor, viemBusinessDirectory(publicClient, cfg.registry, cfg.fromBlock)), anchor: cfg.anchor, token: cfg.token,
+  chain: viemChainReader(publicClient, cfg.registry, cfg.anchor, viemBusinessDirectory(publicClient, cfg.registry, cfg.fromBlock, cfg.restUrl ? (c, from) => listCrossVmCalls(net, c, { fromHeight: from }) : undefined)), anchor: cfg.anchor, token: cfg.token,
   log: new JsonlLog(cfg.logFile), state, policy, explainer,
   allowedStoreOrigins: cfg.storeOrigins, fromBlock: cfg.fromBlock, maxTotal: cfg.maxTotalUnits, dryRun: cfg.dryRun,
 });

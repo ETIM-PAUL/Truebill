@@ -10,6 +10,7 @@ import { PayoutSettings } from "./components/PayoutSettings";
 import { PublicVerify } from "./components/PublicVerify";
 import { CHAIN_ID } from "./lib/config";
 import { KeysProvider } from "./lib/keysContext";
+import { SigningProvider } from "./lib/signing";
 
 type Role = "public" | "supplier" | "customer";
 
@@ -89,6 +90,7 @@ export function App() {
   const go = (t: Tab) => { window.location.hash = `#/${t}`; setTab(t); setMenu(false); };
 
   return (
+    <SigningProvider>
     <KeysProvider>
       <div className="app" data-role={current.role}>
         <a className="skip" href="#main">Skip to content</a>
@@ -134,5 +136,6 @@ export function App() {
         </div>
       </div>
     </KeysProvider>
+    </SigningProvider>
   );
 }

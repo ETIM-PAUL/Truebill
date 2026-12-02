@@ -6,6 +6,7 @@ import { hexToBytes, keccak256, parseAbiItem, stringToBytes, type Address, type 
 import { businessRegistryReadAbi, invoiceAnchorReadAbi } from "./abi.js";
 import type { AnchorRecord, BusinessRecord, ChainReader } from "./index.js";
 import { findLookalikes, type DirectoryEntry, type Lookalike } from "./lookalike.js";
+import { registrationsFromCalls, type CrossVmSource } from "./crossvm.js";
 
 /** On-chain id = keccak256 of the human invoice id (InvoiceAnchor scopes it per issuer). */
 export const invoiceIdBytes32 = (invoiceId: string) => keccak256(stringToBytes(invoiceId));
@@ -30,9 +31,12 @@ export function viemBusinessDirectory(
   client: Pick<PublicClient, "getLogs" | "getBlockNumber">,
   registry: Address,
   fromBlock: bigint,
+  /** Also read registrations made through post-quantum-signed native transactions, which emit no EVM logs. */
+  crossVm?: CrossVmSource,
 ): BusinessDirectory {
   const known = new Map<string, string>();
   let next = fromBlock < 0n ? 0n : fromBlock;
+  let nextCosmos = Number(next);
   let inflight: Promise<void> | null = null;
 
   async function refresh() {
@@ -42,6 +46,11 @@ export function viemBusinessDirectory(
       const logs = await client.getLogs({ address: registry, event: registeredEvent, fromBlock: next, toBlock: to });
       for (const l of logs) if (l.args.account && typeof l.args.name === "string") known.set(l.args.account.toLowerCase(), l.args.name);
       next = to + 1n; // advance only after the window succeeded
+    }
+    if (crossVm) {
+      const { calls, scannedTo } = await crossVm(registry, nextCosmos);
+      for (const r of registrationsFromCalls(calls)) known.set(r.account.toLowerCase(), r.name);
+      nextCosmos = scannedTo + 1;
     }
   }
 

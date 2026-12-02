@@ -65,6 +65,9 @@ importers:
       truebill-envelope:
         specifier: workspace:*
         version: link:../packages/truebill-envelope
+      truebill-native:
+        specifier: workspace:*
+        version: link:../packages/truebill-native
       truebill-verify:
         specifier: workspace:*
         version: link:../packages/truebill-verify

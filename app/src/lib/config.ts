@@ -45,3 +45,9 @@ export const TRUSTED_STORE_ORIGINS: string[] = (() => {
   for (const o of ((import.meta.env.VITE_STORE_ORIGINS as string | undefined) ?? "").split(",")) if (o.trim()) add(o.trim());
   return [...out];
 })();
+
+/** QoreChain's Cosmos chain id, needed to build native-lane (post-quantum) transactions. */
+export const COSMOS_CHAIN_ID = (import.meta.env.VITE_COSMOS_CHAIN_ID as string | undefined) || "qorechain-diana";
+
+/** REST for native-lane reads and broadcasts, through this site's proxy (the public REST nodes send no CORS headers). */
+export const restBase = () => `${globalThis.location?.origin ?? ""}/lcd-testnet`;

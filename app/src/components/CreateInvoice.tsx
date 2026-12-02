@@ -2,7 +2,7 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { classifyEvmWindowRejection } from "@qorechain/evm";
 import { BaseError, ContractFunctionRevertedError, bytesToHex, type Address } from "viem";
 import { useRef, useState } from "react";
-import { useAccount, usePublicClient, useReadContract, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { usePublicClient, useReadContract, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { formatAmount, sealInvoice, type Invoice } from "truebill-envelope";
 import { businessRegistryAbi } from "../abi/businessRegistry";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
@@ -12,6 +12,8 @@ import { buildInvoice, draftTotal, invoiceIdBytes32, suggestInvoiceId, totalToUn
 import { useKeys } from "../lib/keysContext";
 import { resolveCustomerKey } from "../lib/recipient";
 import { putEnvelope } from "../lib/store";
+import { explainPq, pqSubmit, pqTxUrl } from "../lib/pq";
+import { PhraseAccountPanel, SigningChoice, useActor } from "../lib/signing";
 
 const REVERTS: Record<string, string> = {
   NotRegistered: "This account is not a registered business. Register first.",
@@ -38,13 +40,13 @@ const emptyLine = (): DraftLine => ({ description: "", qty: "1", unitPrice: "" }
 const todayPlus = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
 
 export function CreateInvoice() {
-  const { address, chainId, isConnected } = useAccount();
   const { switchChain } = useSwitchChain();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
+  const { phrase, setPhrase, kemIndex, setKemIndex, phraseOk, wordCount, keys } = useKeys();
 
-  const wrongChain = isConnected && chainId !== CHAIN_ID;
-  const connected = isConnected && !wrongChain;
+  // The account that owns the business: the connected wallet, or (post-quantum mode) the account derived from the phrase.
+  const { address, isPhrase, wrongChain, connected } = useActor(phraseOk ? phrase : null);
 
   const business = useReadContract({
     address: BUSINESS_REGISTRY, abi: businessRegistryAbi, functionName: "getBusiness", args: address ? [address] : undefined,
@@ -53,7 +55,6 @@ export function CreateInvoice() {
   const registered = business.data?.[1] === true;
 
   // ---- unlock: keys come from the shared session phrase and must equal the registered ones ----
-  const { phrase, setPhrase, kemIndex, setKemIndex, phraseOk, wordCount, keys } = useKeys();
   const onChain = business.data?.[0];
   const keysMatch = !!keys && !!onChain && registered
     && onChain.mldsaPubKey.toLowerCase() === bytesToHex(keys.signing.publicKey).toLowerCase()
@@ -75,9 +76,10 @@ export function CreateInvoice() {
   // ---- send ----
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
+  const [txHash, setTxHash] = useState<string | undefined>();
+  const [pqDone, setPqDone] = useState(false);
   const [sent, setSent] = useState<{ invoice: Invoice; uri: string; key: `0x${string}` } | null>(null);
-  const receipt = useWaitForTransactionReceipt({ hash: txHash, chainId: CHAIN_ID });
+  const receipt = useWaitForTransactionReceipt({ hash: isPhrase ? undefined : (txHash as `0x${string}` | undefined), chainId: CHAIN_ID });
   // Keep the same invoice (same nonce) across retries of one send, so a retry anchors the identical hash.
   const pending = useRef<{ form: string; invoice: Invoice } | null>(null);
 
@@ -109,25 +111,31 @@ export function CreateInvoice() {
       setStatus("Uploading the encrypted envelope…");
       const uri = await putEnvelope(STORE_URL, sealed.envelope);
 
+      const anchorArgs = [id32, customer as Address, bytesToHex(sealed.invoiceHash), totalToUnits(invoice), uri, bytesToHex(sealed.signature)] as const;
+      if (isPhrase) {
+        // One post-quantum-signed native transaction from the phrase's account; no wallet involved.
+        const hash = await pqSubmit(phrase, [{ address: INVOICE_ANCHOR, abi: invoiceAnchorAbi as never, functionName: "anchor", args: anchorArgs }], setStatus);
+        setTxHash(hash);
+        setSent({ invoice, uri, key });
+        setPqDone(true);
+        setStatus(null);
+        return;
+      }
       setStatus("Confirm the anchor transaction in your wallet…");
-      const hash = await writeContractAsync({
-        address: INVOICE_ANCHOR, abi: invoiceAnchorAbi, functionName: "anchor",
-        args: [id32, customer as Address, bytesToHex(sealed.invoiceHash), totalToUnits(invoice), uri, bytesToHex(sealed.signature)],
-        chainId: CHAIN_ID,
-      });
+      const hash = await writeContractAsync({ address: INVOICE_ANCHOR, abi: invoiceAnchorAbi, functionName: "anchor", args: anchorArgs, chainId: CHAIN_ID });
       setTxHash(hash);
       setSent({ invoice, uri, key });
       setStatus("Waiting for QoreChain to confirm…");
     } catch (e) {
       setStatus(null);
-      setError(explain(e));
+      setError(isPhrase ? explainPq(e) : explain(e));
     }
   }
 
-  const confirmed = receipt.isSuccess && !!sent;
+  const confirmed = (receipt.isSuccess || pqDone) && !!sent;
   function another() {
     pending.current = null;
-    setSent(null); setTxHash(undefined); setStatus(null); setError(null);
+    setSent(null); setTxHash(undefined); setPqDone(false); setStatus(null); setError(null);
     setInvoiceId(suggestInvoiceId()); setLines([emptyLine()]); setMemo(""); setCustomer("");
   }
 
@@ -145,8 +153,9 @@ export function CreateInvoice() {
       )}
 
       <section className="step">
-        <h2><span className={`num ${connected ? "done" : ""}`}>{connected ? "✓" : 1}</span> Connect your wallet</h2>
-        <ConnectButton />
+        <h2><span className={`num ${connected ? "done" : ""}`}>{connected ? "✓" : 1}</span> {isPhrase ? "Your account" : "Connect your wallet"}</h2>
+        <SigningChoice />
+        {isPhrase ? <PhraseAccountPanel phrase={phraseOk ? phrase : null} /> : <ConnectButton />}
         {wrongChain && (
           <div className="banner warn" role="alert">
             Your wallet is on the wrong network.{" "}
@@ -156,13 +165,13 @@ export function CreateInvoice() {
         {connected && !business.isLoading && !registered && <div className="banner warn" role="alert">This account is not a registered business yet. Use “Register” first.</div>}
       </section>
 
-      <section className={`step ${connected && registered ? "" : "locked"}`}>
+      <section className={`step ${(connected && registered) || isPhrase ? "" : "locked"}`}>
         <h2><span className={`num ${unlocked ? "done" : ""}`}>{unlocked ? "✓" : 2}</span> Unlock your signing keys</h2>
         <label htmlFor="phrase">Your 24-word recovery phrase</label>
         <textarea id="phrase" autoComplete="off" spellCheck={false} value={phrase} onChange={(e) => setPhrase(e.target.value)} />
         <label htmlFor="kemidx">Encryption key number</label>
         <input id="kemidx" type="text" inputMode="numeric" value={kemIndex} onChange={(e) => setKemIndex(e.target.value.replace(/\D/g, "") || "0")} style={{ maxWidth: 100 }} />
-        <p className="hint">Leave at 0 unless you have rotated your encryption key. The phrase stays in this browser tab.</p>
+        <p className="hint">Leave at 0 unless you have rotated your encryption key. The phrase stays in this browser tab.{isPhrase ? " In post-quantum mode it also derives your account, so it must be the phrase you registered with." : ""}</p>
         {phrase && !phraseOk && <p className="field-error">That is not a valid 24-word phrase ({wordCount}/24).</p>}
         {phraseOk && !keysMatch && registered && <p className="field-error">These keys do not match the ones registered for this account. Check the phrase (and the encryption key number).</p>}
         {unlocked && keys && <p className="hint">Matches your registered keys: signing <code>{fingerprint(keys.signing.publicKey)}</code>, encryption <code>{fingerprint(keys.seal.mlkemPublicKey)}</code></p>}
@@ -177,7 +186,7 @@ export function CreateInvoice() {
           <dl className="kv">
             <dt>Invoice key</dt><dd className="mono">{sent.key}</dd>
             <dt>Encrypted envelope</dt><dd className="mono">{sent.uri}</dd>
-            <dt>Transaction</dt><dd className="mono"><a href={`${EXPLORER}/tx/${txHash}`} target="_blank" rel="noreferrer">{txHash}</a></dd>
+            <dt>Transaction</dt><dd className="mono"><a href={isPhrase ? pqTxUrl(txHash!) : `${EXPLORER}/tx/${txHash}`} target="_blank" rel="noreferrer">{txHash}</a>{isPhrase && <> <span className="badge green">Post-quantum signed</span></>}</dd>
           </dl>
           <div className="row"><button className="secondary" type="button" onClick={another}>Create another invoice</button></div>
         </section>

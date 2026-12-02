@@ -1,6 +1,7 @@
 import type { Address, Hex } from "viem";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
 import { scanLogs } from "./logScan";
+import { anchorsFromCalls, type CrossVmSource } from "truebill-verify";
 
 /** The part of an anchored invoice that says how it ended. Read from chain; never touches invoice contents. */
 export interface Outcome {
@@ -95,13 +96,19 @@ type Reader = {
 };
 
 /** Reads an issuer's anchored invoices (newest {@link MAX_INVOICES}) and how each ended. */
-export async function loadSupplierRecord(client: Reader, anchor: Address, issuer: Address, fromBlock: bigint): Promise<SupplierRecord> {
+export async function loadSupplierRecord(client: Reader, anchor: Address, issuer: Address, fromBlock: bigint, crossVm?: CrossVmSource): Promise<SupplierRecord> {
   const logs = await scanLogs(
     () => client.getBlockNumber({ cacheTime: 0 }),
     fromBlock,
     (r) => client.getContractEvents({ address: anchor, abi: invoiceAnchorAbi, eventName: "InvoiceAnchored", args: { issuer }, fromBlock: r.from, toBlock: r.to } as never) as Promise<{ args: { key?: Hex } }[]>,
   );
-  const keys = [...new Set(logs.map((l) => l.args.key).filter((k): k is Hex => !!k))];
+  const found = logs.map((l) => l.args.key).filter((k): k is Hex => !!k);
+  // Invoices sent with a post-quantum-signed transaction emit no EVM logs; they are found by their calls.
+  if (crossVm) {
+    const { calls } = await crossVm(anchor, Number(fromBlock));
+    for (const a of anchorsFromCalls(calls)) if (a.issuer === issuer.toLowerCase()) found.push(a.key);
+  }
+  const keys = [...new Set(found)];
   const partial = keys.length > MAX_INVOICES;
   const recent = keys.slice(-MAX_INVOICES);
   const outcomes: Outcome[] = [];
