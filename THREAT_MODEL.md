@@ -18,7 +18,7 @@ TrueBill stops invoice **impersonation** and **payout redirection**. It does not
 
 | Threat | Mitigation | Residual risk |
 | --- | --- | --- |
-| Fake supplier sends an invoice | Must carry a valid signature from a registered ML-DSA-87 key and match that business's on-chain record | A scammer registers a look-alike *name*. The UI says "Claims to be …", the agent has an approved-senders list (off by default), and an attester badge exists |
+| Fake supplier sends an invoice | Must carry a valid signature from a registered ML-DSA-87 key and match that business's on-chain record | A scammer registers a look-alike *name* and signs validly. Mitigated by look-alike detection, a domain-proof verified badge, warnings in every screen, and an agent that holds such invoices. Residual: if no business with that name is verified, the namesake can only be called "shared"; the attester is a single trusted account; names far from any registered one are not compared |
 | "Our bank details changed" (email compromise) | There is no payout field in an invoice (the schema refuses one); payment goes only to the registry payout, which `pay()` reads itself | None for the payment route |
 | EVM wallet key stolen, attacker redirects payouts | `requestPayoutChange` also needs the ML-DSA signature; 72-hour public window; the owner can cancel with only the ML-DSA key, relayed from a clean wallet; `pay()` and every verifier refuse while a change is pending | The owner must notice within 72 hours. No automatic notification yet |
 | Both keys stolen | Not preventable by this design | Total loss of the business identity; the ML-DSA signing key cannot be rotated |

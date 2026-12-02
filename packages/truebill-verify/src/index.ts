@@ -7,6 +7,9 @@
  * Fail closed: any read error or missing data fails the checks that depend on it. Never throws.
  */
 import { formatAmount, invoiceHash, parseAmount, verifyInvoiceSignature, bytesEqual, type Invoice } from "truebill-envelope";
+import type { Lookalike } from "./lookalike.js";
+
+export { assessName, findLookalikes, nameSkeleton, needsAttention, type DirectoryEntry, type Lookalike, type NameAssessment, type NameStatus } from "./lookalike.js";
 
 export type CheckId = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -27,7 +30,18 @@ export interface VerifyResult {
   verified: boolean;
   checks: CheckResult[];
   /** What was read from chain, for display (issuer name, payout, paid/disputed). Undefined if unreadable. */
-  context: { issuerName?: string; payout?: string; paid?: boolean; disputed?: boolean };
+  context: {
+    issuerName?: string;
+    payout?: string;
+    paid?: boolean;
+    disputed?: boolean;
+    /** The sender carries an attester's verified badge. */
+    issuerVerified?: boolean;
+    /** Other registered businesses with a name that could be mistaken for the sender's. Not one of the six checks. */
+    lookalikes?: Lookalike[];
+    /** The look-alike search was configured but could not be completed (RPC trouble); treat the name as unconfirmed. */
+    lookalikesUnknown?: boolean;
+  };
 }
 
 export interface BusinessRecord {
@@ -36,6 +50,8 @@ export interface BusinessRecord {
   mldsaPublicKey: Uint8Array;
   payout: string;
   hasPendingPayoutChange: boolean;
+  /** Attester-set badge (BusinessRegistry.verifiedLevel != 0). Absent in readers that do not know. */
+  verified?: boolean;
 }
 
 export interface AnchorRecord {
@@ -53,6 +69,11 @@ export interface ChainReader {
   getBusiness(address: string): Promise<BusinessRecord>;
   /** The anchor for (issuer, invoiceId), or null if none was anchored. */
   getAnchor(issuer: string, invoiceId: string): Promise<AnchorRecord | null>;
+  /**
+   * Optional. Other registered businesses whose name could be mistaken for `name`. May throw; the result is then
+   * reported as unknown, never as "none found".
+   */
+  findLookalikes?(account: string, name: string): Promise<Lookalike[]>;
 }
 
 export interface VerifyArgs {
@@ -119,6 +140,16 @@ export async function verifyInvoice(args: VerifyArgs): Promise<VerifyResult> {
   if (registered) {
     context.issuerName = business!.name;
     context.payout = business!.payout;
+  }
+  if (registered) {
+    context.issuerVerified = !!business!.verified;
+    if (args.chain.findLookalikes) {
+      try {
+        context.lookalikes = await args.chain.findLookalikes(invoice.issuer, business!.name);
+      } catch {
+        context.lookalikesUnknown = true;
+      }
+    }
   }
   if (anchor) {
     context.paid = anchor.paid;

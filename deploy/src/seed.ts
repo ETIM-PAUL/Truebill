@@ -46,7 +46,7 @@ export async function seedBusinesses(c: SeedCtx) {
   return { acme: await registerBusiness(c, "acme"), customer: await registerBusiness(c, "customer"), scammer: await registerBusiness(c, "scammer") };
 }
 
-export type InvoiceKind = "genuine" | "scam" | "tampered";
+export type InvoiceKind = "genuine" | "scam" | "tampered" | "namesake";
 
 let seq = 0;
 export interface SentInvoice { kind: InvoiceKind; invoiceId: string; key: Hex; uri: string; anchorTx: Hex; total: string; from: Address }
@@ -55,13 +55,15 @@ export interface SentInvoice { kind: InvoiceKind; invoiceId: string; key: Hex; u
  * Sends one demo invoice to the customer exactly as a supplier would: seal, upload, anchor.
  *  genuine  - Acme signs and anchors a real invoice.
  *  scam     - the scammer claims to be Acme (issuer = Acme's address) but signs with their own key and anchors from their own account.
+ *  namesake - the scammer issues a fully VALID invoice as itself: registered, signed with its own key, anchored from its own
+ *             account, paying its own payout. Every cryptographic check passes; only the shared display name gives it away.
  *  tampered - Acme anchors the hash of a 25-fUSD invoice, but the envelope the customer fetches says a larger total.
  */
 export async function sendDemoInvoice(c: SeedCtx, kind: InvoiceKind, amount = "25.00", invoiceId?: string): Promise<SentInvoice> {
   parseAmount(amount, "amount");
   const customer = c.accounts.customer;
   const customerKeys = deriveBusinessKeys(customer.mnemonic);
-  const sendFrom = kind === "scam" ? "scammer" : "acme";
+  const sendFrom = kind === "scam" || kind === "namesake" ? "scammer" : "acme";
   const signerAcct = c.accounts[sendFrom];
   const signerKeys = deriveBusinessKeys(signerAcct.mnemonic);
   const wallet = await evmWallet(c.net as never, signerAcct.mnemonic);

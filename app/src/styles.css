@@ -131,7 +131,10 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .verdict .big { font-size: 1.55rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; margin-bottom: 4px; }
 .verdict.green { background: var(--ok-bg); color: var(--ok); }
 .verdict.red { background: var(--bad-bg); color: var(--bad); }
+.verdict.amber { background: var(--warn-bg); color: var(--warn); }
 .verdict.grey { background: var(--soft); color: var(--muted); border-color: var(--line); }
+label.check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 4px; font-weight: 500; line-height: 1.4; cursor: pointer; }
+label.check input { margin-top: 3px; flex: none; }
 .verdict > div:last-child { color: var(--ink); }
 .success { text-align: center; padding: 8px 0; }
 .success .big { font-size: 1.4rem; font-weight: 800; color: var(--ok); }

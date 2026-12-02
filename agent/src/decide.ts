@@ -1,4 +1,4 @@
-import type { VerifyResult } from "truebill-verify";
+import { assessName, needsAttention, type VerifyResult } from "truebill-verify";
 import { unitsOf, type Policy } from "./policy.js";
 
 export type Action = "PAY" | "HOLD" | "REJECT" | "SKIP";
@@ -45,8 +45,31 @@ function applyPolicy(result: VerifyResult, ctx: PolicyContext): Decision {
   return { action: "PAY", reasons: ["All six checks passed and it is within your limits."] };
 }
 
+const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
+
+/**
+ * Names are claims; addresses are identities. An invoice can pass all six checks and still come from a business
+ * that merely registered a name another business already uses. Only the human (by approving that exact address)
+ * or an attester's verified badge clears it. Returns a HOLD, or null when the name raises no doubt.
+ */
+function nameDoubt(result: VerifyResult, ctx?: PolicyContext): Decision | null {
+  const approved = new Set((ctx?.policy.allowlist ?? []).map((a) => a.toLowerCase()));
+  if (ctx && approved.has(ctx.issuer.toLowerCase())) return null;
+  const name = result.context.issuerName ?? "this sender";
+  const impersonated = (result.context.lookalikes ?? []).find((o) => approved.has(o.account.toLowerCase()));
+  if (impersonated) {
+    return { action: "HOLD", reasons: [`"${name}" has a name almost identical to "${impersonated.name}", a sender you approved, but it is a different address (${short(impersonated.account)}). This may be an impersonation. Do not pay unless you can confirm it with the sender.`] };
+  }
+  const a = assessName({ name, verified: !!result.context.issuerVerified, lookalikes: result.context.lookalikes, unknown: result.context.lookalikesUnknown });
+  return needsAttention(a.status) ? { action: "HOLD", reasons: [a.detail] } : null;
+}
+
 export function decide(result: VerifyResult, ctx?: PolicyContext): Decision {
-  if (result.verified) return ctx ? applyPolicy(result, ctx) : { action: "PAY", reasons: ["All six checks passed."] };
+  if (result.verified) {
+    const doubt = nameDoubt(result, ctx);
+    if (doubt) return doubt;
+    return ctx ? applyPolicy(result, ctx) : { action: "PAY", reasons: ["All six checks passed."] };
+  }
   const failed = result.checks.filter((c) => !c.passed);
 
   const real = failed.filter((c) => !c.inconclusive && AUTHENTICITY.has(c.id));

@@ -30,6 +30,49 @@ describe("decide", () => {
   it("an authenticity failure is never softened by a paid flag", () => expect(decide(mk({ 3: {}, 6: {} }, { paid: true })).action).toBe("REJECT"));
 });
 
+describe("look-alike sender names", () => {
+  const ISSUER = "0x" + "1".repeat(40);
+  const NAMESAKE = "0x" + "2".repeat(40);
+  const policy = (allowlist: string[] = []) => ({ policy: { requireAllowlist: false, allowlist }, issuer: ISSUER, totalUnits: 1n, spentTodayUnits: 0n });
+  const other = (verified: boolean) => ({ account: NAMESAKE, name: "Acme Supplies", kind: "same" as const, verified });
+  const ctxOf = (c: VerifyResult["context"]) => mk({}, { issuerName: "Acme Supplies", ...c });
+
+  it("a properly signed invoice from an unverified namesake of a verified business is HELD, not paid", () => {
+    const d = decide(ctxOf({ issuerVerified: false, lookalikes: [other(true)] }), policy());
+    expect(d.action).toBe("HOLD");
+    expect(d.reasons[0]).toMatch(/impersonation/);
+  });
+  it("HOLDs when namesakes exist and nobody is verified", () => {
+    expect(decide(ctxOf({ issuerVerified: false, lookalikes: [other(false)] }), policy()).action).toBe("HOLD");
+  });
+  it("the verified business is paid even when copycats exist", () => {
+    expect(decide(ctxOf({ issuerVerified: true, lookalikes: [other(false)] }), policy()).action).toBe("PAY");
+  });
+  it("two verified namesakes are HELD", () => {
+    expect(decide(ctxOf({ issuerVerified: true, lookalikes: [other(true)] }), policy()).action).toBe("HOLD");
+  });
+  it("an address the human approved is paid despite a namesake", () => {
+    expect(decide(ctxOf({ issuerVerified: false, lookalikes: [other(true)] }), policy([ISSUER])).action).toBe("PAY");
+  });
+  it("a namesake of an approved sender is HELD even if the namesake is verified-looking, with a clear reason", () => {
+    const d = decide(ctxOf({ issuerVerified: true, lookalikes: [other(false)] }), policy([NAMESAKE]));
+    expect(d.action).toBe("HOLD");
+    expect(d.reasons[0]).toMatch(/sender you approved/);
+  });
+  it("an unfinished look-alike search is retried, never read as 'none found'", () => {
+    const d = decide(ctxOf({ lookalikesUnknown: true }), policy());
+    expect(d.action).toBe("HOLD");
+    expect(d.reasons[0]).toMatch(/retried|Try again/);
+  });
+  it("no look-alike information (older reader) changes nothing", () => {
+    expect(decide(ctxOf({}), policy()).action).toBe("PAY");
+    expect(decide(ctxOf({ lookalikes: [] }), policy()).action).toBe("PAY");
+  });
+  it("never softens a real failure", () => {
+    expect(decide(mk({ 2: {} }, { issuerName: "Acme Supplies", lookalikes: [other(true)] }), policy()).action).toBe("REJECT");
+  });
+});
+
 describe("classifyEnvelopeProblem", () => {
   it("transient fetch problems hold; integrity problems reject", () => {
     expect(classifyEnvelopeProblem("Could not reach the envelope store.")).toBe("HOLD");

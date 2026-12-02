@@ -5,6 +5,7 @@ import { createTestClient, http, parseEther, type Address } from "viem";
 import { NETWORKS, chainOf, explorerAddress, explorerTx, publicClientOf, type NetworkName } from "./network.js";
 import { convertCoinToErc20, prepareAccount, sendCoin, sendQor } from "./native.js";
 import { writeAddresses, writeEnvFiles } from "./report.js";
+import { attest, proofFileFor, proofUrl, parseDomain, revoke } from "./attest.js";
 import { fundCustomerLocal, sendDemoInvoice, seedBusinesses, type InvoiceKind } from "./seed.js";
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -27,7 +28,10 @@ const HELP = `TrueBill deploy toolkit
   convert --role R --amount N   Convert N fUSD held as a native coin into ERC-20 fUSD (contracts only see the ERC-20 balance).
   deploy                Deploy PrecompileVerifier, BusinessRegistry, InvoiceAnchor; prove the verifier against the real precompile.
   seed                  Register Acme Supplies, the customer and the look-alike scammer on chain.
-  invoice <kind> [--amount 25.00]   Send a demo invoice to the customer: genuine | scam | tampered. Needs --store-url.
+  invoice <kind> [--amount 25.00]   Send a demo invoice to the customer: genuine | scam | tampered | namesake. Needs --store-url.
+  proof <role|0xAddress> <domain>   Print the file a business must publish at https://<domain>/.well-known/truebill.json to prove it controls the domain.
+  attest <role|0xAddress> <domain>  (attester only) Fetch that file and, if it names the business, set its verified badge on chain.
+  unverify <role|0xAddress>         (attester only) Remove a business's verified badge.
   addresses [--readme]  Write deploy/deployments/ADDRESSES.<network>.md; with --readme also fill the address block in README.md (testnet only).
   fund                  LOCAL ONLY: give the demo accounts native balance on an anvil chain (stands in for the faucet).
   env [--force]         Write app/.env and agent/.env from the deployment (agent/.env holds secrets; gitignored).
@@ -137,9 +141,27 @@ async function main() {
 
   if (cmd === "invoice") {
     const kind = rest[0] as InvoiceKind;
-    if (!["genuine", "scam", "tampered"].includes(kind)) throw new Error("Usage: invoice <genuine|scam|tampered> [--amount 25.00]");
+    if (!["genuine", "scam", "tampered", "namesake"].includes(kind)) throw new Error("Usage: invoice <genuine|scam|tampered|namesake> [--amount 25.00]");
     const sent = await sendDemoInvoice(ctx, kind, opt("amount", "25.00"));
     say(`Sent ${sent.kind} invoice ${sent.invoiceId}\n  envelope ${sent.uri}\n  anchor tx ${explorerTx(net, sent.anchorTx)}`);
+    return;
+  }
+
+  if (cmd === "proof" || cmd === "attest" || cmd === "unverify") {
+    const who = rest[0];
+    if (!who || (cmd !== "unverify" && !rest[1])) throw new Error(`Usage: ${cmd} <role|0xAddress>${cmd === "unverify" ? "" : " <domain>"}`);
+    const account = ((ROLES as readonly string[]).includes(who) ? accounts[who as (typeof ROLES)[number]].evm : who) as Address;
+    if (!/^0x[0-9a-fA-F]{40}$/.test(account)) throw new Error(`"${who}" is not a role or a full 0x address.`);
+    const actx = { pub, net, dep: d, attesterMnemonic: accounts.deployer.mnemonic, log: say };
+    if (cmd === "proof") {
+      const domain = parseDomain(rest[1]!);
+      say(`Publish this at ${proofUrl(domain)} (served over HTTPS, no redirects):\n\n${proofFileFor({ chainId: d.evmChainId, registry: d.registry, account })}`);
+    } else if (cmd === "attest") {
+      const a = await attest(actx, account, rest[1]!);
+      say(`  tx ${explorerTx(net, a.txHash as never)}\n  recorded in deploy/deployments/attestations.${net.name}.json`);
+    } else {
+      say(`Badge removed. tx ${explorerTx(net, await revoke(actx, account))}`);
+    }
     return;
   }
 

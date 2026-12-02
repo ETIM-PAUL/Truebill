@@ -153,7 +153,7 @@ Open the live app, **https://truebill.lysthq.com**, go to **Verify** and paste o
 | Key | What you will see |
 | --- | --- |
 | `0x9243a036abbdd7984d07f5c6db3402e4c53d5c4605e3c543fa46c93c64a4d3f7` | **Paid.** Recorded by the registered business Acme Supplies (`0x4DEb…2b8B`) and settled by the AI payer. |
-| `0x0e5b178e75ebd9220d4e24f18a00086ced798104efe6e22540214303938b6b99` | **Recorded by "Acme Supplies" from a different address** (`0x2Eb5…8388`). A look-alike: the name is the same, the sender is not. The public page cannot see the contents, so telling this apart from the real Acme relies on comparing the address. The customer's own checks and the agent's approved-sender list catch it. |
+| `0x0e5b178e75ebd9220d4e24f18a00086ced798104efe6e22540214303938b6b99` | **Possible impersonation** (red). The sender (`0x2Eb5…8388`) also calls itself "Acme Supplies" but is not verified, and a verified business with an almost identical name exists. |
 | `0xabababababababababababababababababababababababababababababababab` | **No such invoice.** Nothing was ever recorded under this key. |
 
 ### Live testnet run (1 December 2026)
@@ -178,6 +178,29 @@ The app, the envelope store and the AI payer all run on Fly.io at <https://trueb
 | `INV-DEMO-MX65KWHI-1`, tampered | Acme Supplies | **Rejected**: the 500 fUSD invoice in the envelope does not match the 25 fUSD fingerprint recorded on chain |
 
 The ML-DSA-87 binding signatures for registering Acme, the customer and the look-alike were verified on chain by the real `pqcVerify` precompile.
+
+### Names are claims, addresses are identities
+
+Anyone can register any display name. A scammer can register "Acme Supplies" from a second address, then issue invoices that pass **all six checks** (valid signature, recorded on chain, its own payout). So TrueBill also asks who else uses the name:
+
+- **Look-alike detection.** Every registration is read from the registry's events. Names that match once case, spacing, punctuation, accents, legal suffixes (Inc, Ltd, GmbH…) and look-alike letters (Cyrillic `а`, `1` for `l`, `rn` for `m`) are ignored, or that are one typo apart, are flagged. Logic: [`lookalike.ts`](packages/truebill-verify/src/lookalike.ts).
+- **Verified badge = domain proof.** A business publishes `https://<its domain>/.well-known/truebill.json` naming its chain, the registry and its address. The attester fetches it (HTTPS, no redirects) and sets the on-chain `verifiedLevel`. A copycat cannot publish that file on a domain it does not control. Level 1 means "controls this domain", not "audited".
+- **What each side does.** The public Verify page turns red ("Possible impersonation") for an unverified namesake of a verified business and amber when a name is shared and nobody is verified. The Inbox and file check warn too, and the Inbox asks the customer to confirm the sender before it enables Pay. The agent **holds** such invoices instead of paying; approving that exact address in the dashboard releases it.
+- **Operating it.**
+
+```bash
+pnpm --filter truebill-deploy seed proof acme acme.com     # prints the file to publish
+pnpm --filter truebill-deploy seed attest acme acme.com    # attester only: checks the domain, sets the badge
+pnpm --filter truebill-deploy seed unverify acme           # attester only: removes it
+pnpm --filter truebill-deploy seed invoice namesake        # demo: a fully valid invoice from the look-alike
+```
+
+On testnet, the demo Acme is verified against this app's own domain ([proof file](https://truebill.lysthq.com/.well-known/truebill.json), [attestation tx](https://explore.qore.network/tx/0xf4b7b3712f8dc781f84301c513e8aa8c0b0cb76c2be0ee74f93a56cd6fc20bf8)). The look-alike cannot be attested: pointing it at that domain fails because the file names Acme's address. Result on the hosted agent:
+
+| Invoice | Sent by | Result |
+| --- | --- | --- |
+| `INV-DEMO-MX6DDR5O-1`, 25 fUSD, valid in every cryptographic way | The look-alike "Acme Supplies" (own keys, own payout) | **Held**: not verified, and a verified business with an almost identical name exists. Not paid. |
+| `INV-DEMO-MX6DDYQU-1`, 25 fUSD | The verified Acme Supplies | **Paid** |
 
 ## Deploying (Fly.io)
 
@@ -213,7 +236,7 @@ A self-audit (Slither plus manual review plus mutation checks) found and fixed t
 - TrueBill cannot stop a real supplier who chooses to defraud you. It stops impersonation and payout redirection.
 - Who invoices whom (and the declared amount) is visible on chain; invoice contents are not.
 - The ML-DSA signing key cannot be rotated; if it leaks the business must register a new account.
-- A look-alike business with the same display name but its own genuine keys is *genuine to the checks*; the agent's approved-senders list is the control, and is off by default.
+- A look-alike business with the same display name but its own genuine keys is *genuine to the six checks*. It is caught by the separate name check above, which needs a verified business to compare against: if nobody has been verified, a namesake is flagged as "shared" but cannot be called an impersonation. Badges are set by one attester account, so that account is a trust anchor (a multi-party attester is not built).
 - No independent security audit has been done.
 
 ## Credits

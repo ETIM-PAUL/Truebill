@@ -44,6 +44,34 @@ describe("parseLookup", () => {
 
 const rec = (o: Partial<PublicRecord> = {}): PublicRecord => ({ key: ("0x" + "11".repeat(32)) as never, issuer: ISSUER, issuerName: "Acme Supplies", issuerVerified: false, pendingPayoutChange: false, customer: CUSTOMER, amount: 450_000_000n, anchoredAt: 1_700_000_000, paidVia: "none", disputed: false, ...o });
 
+describe("publicVerdict and look-alike names", () => {
+  const other = (verified: boolean) => ({ account: "0x" + "9".repeat(40), name: "Acme Supplies", kind: "same" as const, verified });
+  it("an unverified namesake of a verified business is red", () => {
+    expect(publicVerdict(rec({ lookalikes: [other(true)] }))).toMatchObject({ tone: "red", headline: "Possible impersonation" });
+  });
+  it("the verified business stays green and says so", () => {
+    const v = publicVerdict(rec({ issuerVerified: true, lookalikes: [other(false)] }));
+    expect(v).toMatchObject({ tone: "green", headline: "Recorded by Acme Supplies" });
+    expect(v.detail).toMatch(/has been verified/);
+  });
+  it("a shared name with nobody verified is amber", () => {
+    expect(publicVerdict(rec({ lookalikes: [other(false)] }))).toMatchObject({ tone: "amber", headline: "Name shared, nobody verified" });
+  });
+  it("an unfinished search is amber, not green", () => {
+    expect(publicVerdict(rec({ lookalikesUnknown: true }))).toMatchObject({ tone: "amber", headline: "Sender's name not confirmed" });
+  });
+  it("an unverified, unique sender stays green but says the name is only a claim", () => {
+    const v = publicVerdict(rec({ lookalikes: [] }));
+    expect(v.tone).toBe("green");
+    expect(v.detail).toMatch(/not verified/);
+  });
+  it("paid, disputed and pending-payout verdicts still win over name doubts", () => {
+    expect(publicVerdict(rec({ paidVia: "contract", lookalikes: [other(true)] })).headline).toBe("Paid");
+    expect(publicVerdict(rec({ disputed: true, lookalikes: [other(true)] })).headline).toBe("Disputed");
+    expect(publicVerdict(rec({ pendingPayoutChange: true, lookalikes: [other(true)] })).headline).toBe("Payout change pending");
+  });
+});
+
 describe("publicVerdict", () => {
   it("never claims more than the chain shows", () => {
     expect(publicVerdict(rec())).toMatchObject({ tone: "green", headline: "Recorded by Acme Supplies" });

@@ -2,7 +2,8 @@ import { PAYLOAD_FORMAT, fromHex, toHex, validateInvoice, type Invoice, MLDSA87_
 import type { Address, Hex } from "viem";
 import { businessRegistryAbi } from "../abi/businessRegistry";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
-import { invoiceIdBytes32 } from "truebill-verify/viem";
+import { invoiceIdBytes32, viemChainReader, type BusinessDirectory } from "truebill-verify/viem";
+import { assessName, type Lookalike } from "truebill-verify";
 
 /** The file a recipient can export from the Inbox and hand to anyone: the decrypted invoice plus the issuer's signature. */
 export interface InvoiceFile {
@@ -75,6 +76,10 @@ export interface PublicRecord {
   anchoredAt: number;
   paidVia: "none" | "contract" | "declared";
   disputed: boolean;
+  /** Other registered businesses with a name that could be mistaken for the issuer's. */
+  lookalikes?: Lookalike[];
+  /** The look-alike search failed, so the name is unconfirmed. */
+  lookalikesUnknown?: boolean;
 }
 
 type Reader = { readContract: (args: never) => Promise<unknown> };
@@ -83,7 +88,7 @@ type Reader = { readContract: (args: never) => Promise<unknown> };
  * Reads only public chain data about an invoice, never its contents: who recorded it, for whom, how much they
  * declared, and its status. Returns null when no invoice was recorded under that key.
  */
-export async function lookupPublic(client: Reader, registry: Address, anchor: Address, input: LookupInput): Promise<PublicRecord | null> {
+export async function lookupPublic(client: Reader, registry: Address, anchor: Address, input: LookupInput, directory?: BusinessDirectory): Promise<PublicRecord | null> {
   const read = (args: unknown) => client.readContract(args as never);
   const key = input.kind === "key"
     ? input.key
@@ -93,10 +98,20 @@ export async function lookupPublic(client: Reader, registry: Address, anchor: Ad
   };
   if (inv.anchoredAt === 0n) return null;
   const [biz, registered, verified, pending] = (await read({ address: registry, abi: businessRegistryAbi, functionName: "getBusiness", args: [inv.issuer] })) as readonly [{ name: string }, boolean, boolean, boolean];
+  let lookalikes: Lookalike[] | undefined;
+  let lookalikesUnknown = false;
+  if (registered && directory) {
+    try {
+      lookalikes = (await viemChainReader(client as never, registry, anchor, directory).findLookalikes!(inv.issuer, biz.name));
+    } catch {
+      lookalikesUnknown = true;
+    }
+  }
   return {
     key, issuer: inv.issuer, issuerName: registered ? biz.name : "", issuerVerified: verified, pendingPayoutChange: pending,
     customer: inv.customer, amount: inv.amount, anchoredAt: Number(inv.anchoredAt),
     paidVia: inv.paidVia === 1 ? "contract" : inv.paidVia === 2 ? "declared" : "none", disputed: inv.disputed,
+    ...(lookalikes ? { lookalikes } : {}), ...(lookalikesUnknown ? { lookalikesUnknown } : {}),
   };
 }
 
@@ -110,5 +125,10 @@ export function publicVerdict(r: PublicRecord | null): PublicVerdict {
   if (r.pendingPayoutChange) return { tone: "amber", headline: "Payout change pending", detail: `"${r.issuerName}" is changing where it gets paid. Nobody should pay its invoices until that change is final.` };
   if (r.paidVia === "contract") return { tone: "grey", headline: "Paid", detail: `This invoice recorded by "${r.issuerName}" was paid on chain to the sender's registered payout address.` };
   if (r.paidVia === "declared") return { tone: "grey", headline: "Marked paid by the customer", detail: "The customer says it was paid outside this system. That is a claim, not proof." };
-  return { tone: "green", headline: `Recorded by ${r.issuerName}`, detail: `A registered business recorded this invoice on chain and it is unpaid with no pending payout change. This does not show what the invoice says: its contents are encrypted for the customer.` };
+  const name = assessName({ name: r.issuerName, verified: r.issuerVerified, lookalikes: r.lookalikes, unknown: r.lookalikesUnknown });
+  if (name.status === "impersonation") return { tone: "red", headline: "Possible impersonation", detail: name.detail };
+  if (name.status === "unknown") return { tone: "amber", headline: "Sender's name not confirmed", detail: name.detail };
+  if (name.status === "shared-verified") return { tone: "amber", headline: "Name shared with another verified business", detail: name.detail };
+  if (name.status === "shared") return { tone: "amber", headline: "Name shared, nobody verified", detail: name.detail };
+  return { tone: "green", headline: `Recorded by ${r.issuerName}`, detail: `A registered business recorded this invoice on chain and it is unpaid with no pending payout change. This does not show what the invoice says: its contents are encrypted for the customer. ${name.detail}` };
 }

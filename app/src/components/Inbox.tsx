@@ -4,7 +4,7 @@ import { BaseError, ContractFunctionRevertedError, type Address, type Hex } from
 import { useCallback, useEffect, useState } from "react";
 import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
 import { EnvelopeError, formatAmount, openInvoice, parseAmount, type Invoice } from "truebill-envelope";
-import { verifyInvoice, type VerifyResult } from "truebill-verify";
+import { assessName, needsAttention, verifyInvoice, type VerifyResult } from "truebill-verify";
 import { invoiceAnchorAbi } from "../abi/invoiceAnchor";
 import { ANCHOR_FROM_BLOCK, BUSINESS_REGISTRY, CHAIN_ID, CURRENCY, EXPLORER, INVOICE_ANCHOR, PAY_TOKEN, TRUSTED_STORE_ORIGINS } from "../lib/config";
 import { viemChainReader } from "../lib/chainReader";
@@ -12,7 +12,8 @@ import { erc20Abi } from "../lib/erc20";
 import { useKeys } from "../lib/keysContext";
 import { getEnvelope } from "../lib/store";
 import { scanLogs } from "../lib/logScan";
-import { ChecksList } from "./Checks";
+import { ChecksList, NameNotice } from "./Checks";
+import { registryDirectory } from "../lib/directory";
 import { buildInvoiceFile } from "../lib/publicVerify";
 
 type Item =
@@ -75,7 +76,7 @@ export function Inbox() {
       if (e instanceof EnvelopeError && e.code === "NOT_A_RECIPIENT") return { state: "unreadable", key, uri, reason: "This invoice was not encrypted to your keys. Check your recovery phrase and encryption key number." };
       return { state: "unreadable", key, uri, reason: e instanceof Error ? e.message : "Could not open this invoice." };
     }
-    const result = await verifyInvoice({ invoice, signature, openerAddress: address, chain: viemChainReader(publicClient, BUSINESS_REGISTRY, INVOICE_ANCHOR) });
+    const result = await verifyInvoice({ invoice, signature, openerAddress: address, chain: viemChainReader(publicClient, BUSINESS_REGISTRY, INVOICE_ANCHOR, registryDirectory(publicClient, BUSINESS_REGISTRY)) });
     return { state: "ok", key, uri, invoice, signature, result };
   }, [publicClient, keys, address]);
 
@@ -208,10 +209,13 @@ function Detail({ item, account, onBack, onChanged }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paidTx, setPaidTx] = useState<Hex | null>(null);
+  // Every check can pass for a look-alike sender, so a shared or unconfirmed name needs the person's say-so before paying.
+  const nameDoubt = !!name && needsAttention(assessName({ name, verified: !!result.context.issuerVerified, lookalikes: result.context.lookalikes, unknown: result.context.lookalikesUnknown }).status);
+  const [senderConfirmed, setSenderConfirmed] = useState(false);
   const amount = parseAmount(invoice.total, "total");
 
   async function pay() {
-    if (!publicClient || !INVOICE_ANCHOR || status !== "verified") return;
+    if (!publicClient || !INVOICE_ANCHOR || status !== "verified" || (nameDoubt && !senderConfirmed)) return;
     setError(null);
     try {
       setBusy("Checking your balance…");
@@ -242,7 +246,9 @@ function Detail({ item, account, onBack, onChanged }: {
     <section className="step" aria-live="polite">
       <div className="row"><button className="secondary" type="button" onClick={onBack}>← Back to inbox</button></div>
 
-      {status === "verified" && <div className="verdict green"><div className="big">✓ Verified: {name}</div><div>All six checks passed. Safe to pay.</div></div>}
+      {status === "verified" && !nameDoubt && <div className="verdict green"><div className="big">✓ Verified: {name}</div><div>All six checks passed. Safe to pay.</div></div>}
+      {status === "verified" && nameDoubt && <div className="verdict amber"><div className="big">Check the sender before paying</div><div>All six checks passed, so this address really issued the invoice. Its name is shared with other businesses.</div></div>}
+      {status === "verified" && <NameNotice context={result.context} />}
       {status === "paid" && <div className="verdict grey"><div className="big">Paid: {name}</div><div>This invoice has been settled.</div></div>}
       {status === "failed" && <div className="verdict red"><div className="big">✕ Do not pay</div><div>{name ? `Claims to be from ${name}, but` : "This invoice"} failed {result.checks.filter((c) => !c.passed).length} of 6 safety checks.</div></div>}
 
@@ -272,8 +278,11 @@ function Detail({ item, account, onBack, onChanged }: {
       </div>
       <p className="hint">A file anyone can check on the public Verify page without seeing anything else. It contains this invoice, so share it only with people who should see it.</p>
 
+      {status === "verified" && nameDoubt && (
+        <label className="check"><input type="checkbox" checked={senderConfirmed} onChange={(e) => setSenderConfirmed(e.target.checked)} /> I have confirmed with the sender, by a channel I already trust, that this address is the business I mean.</label>
+      )}
       <div className="row">
-        <button className="primary" type="button" disabled={status !== "verified" || !!busy} onClick={pay}>
+        <button className="primary" type="button" disabled={status !== "verified" || !!busy || (nameDoubt && !senderConfirmed)} onClick={pay}>
           {status === "verified" ? `Pay ${invoice.total} ${invoice.currency}` : status === "paid" ? "Already paid" : "Pay (disabled: checks failed)"}
         </button>
       </div>

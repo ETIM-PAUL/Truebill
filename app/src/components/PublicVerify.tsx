@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatAmount } from "truebill-envelope";
-import { verifyInvoice, type VerifyResult } from "truebill-verify";
+import { assessName, needsAttention, verifyInvoice, type VerifyResult } from "truebill-verify";
 import type { Invoice } from "truebill-envelope";
 import { usePublicClient } from "wagmi";
 import { viemChainReader } from "../lib/chainReader";
+import { registryDirectory } from "../lib/directory";
 import { BUSINESS_REGISTRY, CURRENCY, EXPLORER, INVOICE_ANCHOR } from "../lib/config";
 import { MAX_FILE_BYTES, lookupPublic, parseInvoiceFile, parseLookup, publicVerdict, type PublicRecord, type PublicVerdict } from "../lib/publicVerify";
-import { ChecksList } from "./Checks";
+import { ChecksList, NameNotice } from "./Checks";
 
 type Mode = "id" | "file";
 const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
@@ -42,7 +43,7 @@ export function PublicVerify() {
     setBusy(true);
     try {
       const input = parseLookup(keyOrIssuer, id);
-      const rec = await lookupPublic(client as never, BUSINESS_REGISTRY!, INVOICE_ANCHOR!, input);
+      const rec = await lookupPublic(client as never, BUSINESS_REGISTRY!, INVOICE_ANCHOR!, input, registryDirectory(client, BUSINESS_REGISTRY!));
       setRecord({ rec, verdict: publicVerdict(rec) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not look that up.");
@@ -76,7 +77,7 @@ export function PublicVerify() {
     setBusy(true);
     try {
       const { invoice, signature } = parseInvoiceFile(text);
-      const result = await verifyInvoice({ invoice, signature, chain: viemChainReader(client as never, BUSINESS_REGISTRY!, INVOICE_ANCHOR!) }); // no opener: public check
+      const result = await verifyInvoice({ invoice, signature, chain: viemChainReader(client as never, BUSINESS_REGISTRY!, INVOICE_ANCHOR!, registryDirectory(client, BUSINESS_REGISTRY!)) }); // no opener: public check
       setFileResult({ invoice, result });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not check that file.");
@@ -180,10 +181,13 @@ export function PublicVerify() {
 function FileVerdict({ invoice, result }: { invoice: Invoice; result: VerifyResult }) {
   const name = result.context.issuerName;
   const failed = result.checks.filter((c) => !c.passed);
+  const nameDoubt = result.context.issuerName ? needsAttention(assessName({ name: result.context.issuerName, verified: !!result.context.issuerVerified, lookalikes: result.context.lookalikes, unknown: result.context.lookalikesUnknown }).status) : false;
   const paidOnly = !result.verified && failed.length === 1 && failed[0]!.id === 6 && result.context.paid;
   return (
     <div aria-live="polite">
-      {result.verified && <div className="verdict green" data-testid="verdict"><div className="big">✓ Genuine: {name}</div><div>Every check that applies passed. The sender really issued this invoice and it matches the chain.</div></div>}
+      {result.verified && !nameDoubt && <div className="verdict green" data-testid="verdict"><div className="big">✓ Genuine: {name}</div><div>Every check that applies passed. The sender really issued this invoice and it matches the chain.</div></div>}
+      {result.verified && nameDoubt && <div className="verdict amber" data-testid="verdict"><div className="big">Signed and recorded, but check the sender</div><div>Every check passed, so this address really issued the invoice. The name it uses is shared with other businesses, so make sure it is the one you mean.</div></div>}
+      <NameNotice context={result.context} />
       {paidOnly && <div className="verdict grey" data-testid="verdict"><div className="big">Genuine, already paid</div><div>This is a real invoice from {name} and it has been settled.</div></div>}
       {!result.verified && !paidOnly && <div className="verdict red" data-testid="verdict"><div className="big">✕ Do not pay</div><div>{name ? `Claims to be from ${name}, but` : "This invoice"} failed {failed.length} of the checks below.</div></div>}
       <h3 className="sub">Checks</h3>

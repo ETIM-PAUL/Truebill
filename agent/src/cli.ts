@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { viemChainReader } from "truebill-verify/viem";
+import { viemBusinessDirectory, viemChainReader } from "truebill-verify/viem";
 import { createAgentApi } from "./api.js";
 import { Agent } from "./agent.js";
 import { ClaudeExplainer, templateExplainer } from "./explain.js";
@@ -27,7 +27,7 @@ const explainer = cfg.anthropicApiKey ? new ClaudeExplainer({ apiKey: cfg.anthro
 const agent = new Agent({
   publicClient: publicClient as never, walletClient, address: account.address,
   keys: Agent.keysFromMnemonic(cfg.mnemonic, cfg.kemIndex),
-  chain: viemChainReader(publicClient, cfg.registry, cfg.anchor), anchor: cfg.anchor, token: cfg.token,
+  chain: viemChainReader(publicClient, cfg.registry, cfg.anchor, viemBusinessDirectory(publicClient, cfg.registry, cfg.fromBlock)), anchor: cfg.anchor, token: cfg.token,
   log: new JsonlLog(cfg.logFile), state, policy, explainer,
   allowedStoreOrigins: cfg.storeOrigins, fromBlock: cfg.fromBlock, maxTotal: cfg.maxTotalUnits, dryRun: cfg.dryRun,
 });
