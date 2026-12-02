@@ -10,7 +10,7 @@ export interface ApiOptions {
   logFile: string;
   policy: PolicyStore;
   status: () => Promise<Record<string, unknown>> | Record<string, unknown>;
-  /** Browser origin allowed to call the API (the dashboard). Default http://localhost:5173. */
+  /** Browser origin(s) allowed to call the API (the dashboard), comma separated. Default http://localhost:5173. */
   allowOrigin?: string;
 }
 
@@ -49,14 +49,17 @@ const safeEqual = (a: string, b: string) => {
 /** Tiny local control API for the dashboard (Screen 6). Bind it to 127.0.0.1. */
 export function createAgentApi(o: ApiOptions): http.Server {
   if (!o.token || o.token.length < 16) throw new Error("AGENT_API_TOKEN must be at least 16 characters.");
-  const origin = o.allowOrigin ?? "http://localhost:5173";
+  const allowed = (o.allowOrigin ?? "http://localhost:5173").split(",").map((x) => x.trim().replace(/\/+$/, "")).filter(Boolean);
+  /** Echo the caller's origin only if it is on the list; otherwise name the first one (the browser then refuses the response). */
+  const originFor = (req: http.IncomingMessage) => { const got = String(req.headers.origin ?? ""); return allowed.includes(got) ? got : allowed[0]!; };
   const failures = new Map<string, number[]>();
   const clientOf = (req: http.IncomingMessage) => String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "?");
   return http.createServer(async (req, res) => {
     const send = (status: number, body: unknown) => {
       res.writeHead(status, {
         "content-type": "application/json",
-        "access-control-allow-origin": origin,
+        "access-control-allow-origin": originFor(req),
+        vary: "origin",
         "access-control-allow-methods": "GET, PUT, OPTIONS",
         "access-control-allow-headers": "authorization, content-type",
         "x-content-type-options": "nosniff",

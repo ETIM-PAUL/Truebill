@@ -90,3 +90,17 @@ describe("agent dashboard API on the public internet", () => {
     s.close(); fs.rmSync(d, { recursive: true, force: true });
   });
 });
+
+describe("dashboard CORS with several allowed origins", () => {
+  it("echoes a listed origin and names the first one for anyone else", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "tb-api3-"));
+    const s = createAgentApi({ token: TOKEN, logFile: path.join(d, "l.jsonl"), policy: new FilePolicy(path.join(d, "p.json")), status: () => ({}), allowOrigin: "https://a.example, https://b.example/" });
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+    const o = async (origin: string) => (await fetch(url + "/policy", { method: "OPTIONS", headers: { origin } })).headers.get("access-control-allow-origin");
+    expect(await o("https://b.example")).toBe("https://b.example");
+    expect(await o("https://a.example")).toBe("https://a.example");
+    expect(await o("https://evil.example")).toBe("https://a.example");
+    s.close(); fs.rmSync(d, { recursive: true, force: true });
+  });
+});

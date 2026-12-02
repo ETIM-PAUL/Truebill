@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Deploys the AI payer to Fly.io as <web-app-name>-agent, reading its secrets from agent/.env (never printed).
-#   scripts/fly-agent-deploy.sh <web-app-name>      e.g. scripts/fly-agent-deploy.sh truebill
+#   scripts/fly-agent-deploy.sh <web-app-name> [custom-domain]
+#   e.g. scripts/fly-agent-deploy.sh truebill truebill.lysthq.com
+# With a custom domain, the agent trusts envelope stores and dashboard calls from both that domain and <web-app-name>.fly.dev.
 # Run scripts/fly-deploy.sh for the web app first (or after: the web app already points at <web-app-name>-agent).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-WEB="${1:?usage: scripts/fly-agent-deploy.sh <web-app-name>}"
+WEB="${1:?usage: scripts/fly-agent-deploy.sh <web-app-name> [custom-domain]}"
+DOMAIN="${2:-}"
 APP="${WEB}-agent"
 WEB_URL="https://${WEB}.fly.dev"
+ORIGINS="${WEB_URL}${DOMAIN:+,https://${DOMAIN}}"
 ENV_FILE="agent/.env"
 
 fly auth whoami >/dev/null 2>&1 || { echo "Not logged in to Fly. Run: fly auth login" >&2; exit 1; }
@@ -19,7 +23,8 @@ if lsof -nP -iTCP:8788 -sTCP:LISTEN >/dev/null 2>&1; then
   exit 1
 fi
 
-get() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-; }
+# A missing optional key is fine: "|| true" stops grep's exit status 1 from ending the script under set -e.
+get() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- || true; }
 KEY="$(get AGENT_PRIVATE_KEY)"; PHRASE="$(get AGENT_MNEMONIC)"; TOKEN="$(get AGENT_API_TOKEN)"; CLAUDE="$(get ANTHROPIC_API_KEY)"
 [[ "$KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || { echo "AGENT_PRIVATE_KEY in $ENV_FILE is missing or malformed." >&2; exit 1; }
 [ -n "$PHRASE" ] || { echo "AGENT_MNEMONIC in $ENV_FILE is missing." >&2; exit 1; }
@@ -44,9 +49,10 @@ echo "Setting secrets (values are not printed)"
 } | fly secrets import -a "$APP" --stage >/dev/null
 
 fly deploy -a "$APP" --config fly.agent.toml --ha=false \
-  --env "STORE_ORIGINS=${WEB_URL}" \
-  --env "AGENT_API_ALLOW_ORIGIN=${WEB_URL}"
+  --env "STORE_ORIGINS=${ORIGINS}" \
+  --env "AGENT_API_ALLOW_ORIGIN=${ORIGINS}"
 
 echo
 echo "Agent: https://${APP}.fly.dev  (health: curl https://${APP}.fly.dev/health)"
-echo "Open ${WEB_URL}/#/agent and paste AGENT_API_TOKEN from $ENV_FILE."
+SITE="${DOMAIN:+https://${DOMAIN}}"; SITE="${SITE:-$WEB_URL}"
+echo "Open ${SITE}/#/agent and paste AGENT_API_TOKEN from $ENV_FILE."
