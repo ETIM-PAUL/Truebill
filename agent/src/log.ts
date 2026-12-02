@@ -14,6 +14,8 @@ export interface DecisionEntry {
   currency?: string;
   action: Action;
   reasons: string[];
+  /** The six check results behind the decision (absent when the invoice could not be opened). */
+  checks?: { id: number; title: string; passed: boolean; message: string; skipped?: boolean }[];
   txHash?: string;
   dryRun?: boolean;
   /** Plain-English summary. The decision above is made by code; this only describes it. */

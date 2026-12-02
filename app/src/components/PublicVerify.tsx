@@ -8,6 +8,7 @@ import { registryDirectory } from "../lib/directory";
 import { BUSINESS_REGISTRY, CURRENCY, EXPLORER, INVOICE_ANCHOR } from "../lib/config";
 import { MAX_FILE_BYTES, lookupPublic, parseInvoiceFile, parseLookup, publicVerdict, type PublicRecord, type PublicVerdict } from "../lib/publicVerify";
 import { ChecksList, NameNotice } from "./Checks";
+import { TrackRecord } from "./TrackRecord";
 
 type Mode = "id" | "file";
 const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
@@ -150,6 +151,7 @@ export function PublicVerify() {
                     <dt>Recorded</dt><dd>{new Date(record.rec.anchoredAt * 1000).toLocaleString()}</dd>
                     <dt>Invoice key</dt><dd className="mono">{record.rec.key}</dd>
                   </dl>
+                  {record.rec.issuerName && <TrackRecord issuer={record.rec.issuer} />}
                   <p className="hint">The amount and customer are declared by the sender when recording. The recipient's own check compares them with the invoice itself.</p>
                   <div className="row">
                     <button className="secondary" type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); }}>{copied ? "Link copied" : "Copy a link to this result"}</button>

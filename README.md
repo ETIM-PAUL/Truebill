@@ -202,6 +202,15 @@ On testnet, the demo Acme is verified against this app's own domain ([proof file
 | `INV-DEMO-MX6DDR5O-1`, 25 fUSD, valid in every cryptographic way | The look-alike "Acme Supplies" (own keys, own payout) | **Held**: not verified, and a verified business with an almost identical name exists. Not paid. |
 | `INV-DEMO-MX6DDYQU-1`, 25 fUSD | The verified Acme Supplies | **Paid** |
 
+### Track record and plain-language decisions
+
+- **Track record.** The public Verify page and the Inbox show a sender's history, read from `InvoiceAnchored` events and each invoice's outcome: invoices issued, paid through the contract, disputed, still open, how many *different* customers have paid it, and the average days to pay. It is facts, not a score. A dispute is listed first and outweighs any amount of good history. One paying customer is "limited history", because a business can pay its own invoices to build a record. Only the newest 200 invoices are read. Logic: [`reputation.ts`](app/src/lib/reputation.ts).
+- **Explained decisions.** Every agent decision gets a short plain-English explanation and a concrete "What to do" line (confirm with the supplier by a trusted channel, approve the sender, wait for the payout change, and so on). The next step is chosen by code ([`nextStep`](agent/src/explain.ts)), never by the model. With `ANTHROPIC_API_KEY` set, Claude words it naturally and is given the decision and next step as facts. Any answer that tells you to pay a non-PAY invoice, times out or fails is replaced by the built-in text. The dashboard shows the explanation, the reasons and the six checks behind each decision. To turn Claude on in the hosted agent, put `ANTHROPIC_API_KEY` in `agent/.env` and run `scripts/fly-agent-deploy.sh truebill truebill.lysthq.com`.
+
+### The agent keeps its own EVM window open
+
+QoreChain only accepts EVM transactions from an account with a live "window" (17,280 blocks, 300 transactions: about five hours). Without one the agent cannot pay. It now checks every 30 seconds and opens a fresh window while at least an hour (3,600 blocks) or 40 transactions of headroom remain. If a renewal fails (for example no QOR for fees) it backs off five minutes, tries again, and shows a red warning on the Agent dashboard; the dashboard also shows how long the window has left. The shared native-lane code lives in [`packages/truebill-native`](packages/truebill-native/src/index.ts). Turn it off with `AGENT_AUTO_WINDOW=false`. The supplier and demo accounts are not covered: reopen those with `seed prepare`.
+
 ## Deploying (Fly.io)
 
 Two Fly apps, so the website holds no secrets:

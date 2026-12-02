@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AgentApiError, agentClient, withSender, withoutSender } from "./agentApi";
+import { AgentApiError, agentClient, describeWindow, withSender, withoutSender } from "./agentApi";
 
 const A = "0xAbCdEf0123456789abcdef0123456789ABCDEF01";
 
@@ -27,4 +27,18 @@ describe("agentClient", () => {
     await expect(mk(() => new Response(JSON.stringify({ error: "bad cap" }), { status: 400 })).policy()).rejects.toThrow("bad cap");
     await expect(mk(() => new Response("{}", { status: 401 })).status()).rejects.toBeInstanceOf(AgentApiError);
   });
+});
+
+describe("describeWindow", () => {
+  it("an old agent that reports nothing is not shown as broken", () => expect(describeWindow(undefined).tone).toBe("off"));
+  it("a healthy window says how long is left and that it renews itself", () => {
+    const d = describeWindow({ auto: true, live: true, remainingBlocks: 16_000, remainingTxs: 290 });
+    expect(d).toMatchObject({ tone: "ok" });
+    expect(d.text).toMatch(/Open, about 4 h \d+ min and 290 transactions left\. The agent renews it by itself\./);
+  });
+  it("a low window is a warning", () => expect(describeWindow({ auto: true, live: true, remainingBlocks: 1_000, remainingTxs: 290 }).tone).toBe("warn"));
+  it("a closed window is bad and says the agent cannot pay", () => expect(describeWindow({ auto: true, live: false, remainingBlocks: 0, remainingTxs: 0 })).toMatchObject({ tone: "bad", text: expect.stringMatching(/cannot pay/) }));
+  it("a failed renewal surfaces the problem", () => expect(describeWindow({ auto: true, live: true, remainingBlocks: 9_000, remainingTxs: 200, problem: "could not be renewed" })).toMatchObject({ tone: "bad", problem: "could not be renewed" }));
+  it("manual mode says so", () => expect(describeWindow({ auto: false, live: true, remainingBlocks: 9_000, remainingTxs: 200 }).text).toMatch(/Not renewed automatically/));
+  it("an unreadable window with no data yet", () => expect(describeWindow({ auto: true }).text).toMatch(/Not checked yet/));
 });

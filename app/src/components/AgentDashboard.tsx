@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AGENT_URL, EXPLORER } from "../lib/config";
-import { AgentApiError, agentClient, withSender, withoutSender, type AgentStatus, type Decision, type Policy } from "../lib/agentApi";
+import { AgentApiError, agentClient, describeWindow, withSender, withoutSender, type AgentStatus, type Decision, type Policy } from "../lib/agentApi";
 import { isAddress0x } from "../lib/binding";
+import { ChecksList } from "./Checks";
 
 const LABEL: Record<Decision["action"], { text: string; cls: string }> = {
   PAY: { text: "Paid", cls: "green" },
@@ -92,9 +93,11 @@ export function AgentDashboard() {
                 <dt>Pays from</dt><dd className="mono">{status.address}</dd>
                 <dt>Mode</dt><dd>{status.dryRun ? "Dry run: decides and logs, never pays" : "Live"}</dd>
                 <dt>Explanations</dt><dd>{status.explainer === "claude" ? "Written by Claude" : "Built-in summaries"}</dd>
+                <dt>EVM window</dt><dd data-testid="window-status">{describeWindow(status.window).text}</dd>
                 <dt>Totals</dt><dd>{status.paid} paid · {status.held} on hold · {status.rejected} rejected · {status.skipped} skipped</dd>
               </dl>
             )}
+            {status && describeWindow(status.window).problem && <div className="banner bad" role="alert" data-testid="window-problem">{describeWindow(status.window).problem}</div>}
             {error && <div className="banner bad" role="alert">{error}</div>}
           </section>
 
@@ -115,7 +118,10 @@ export function AgentDashboard() {
                     </div>
                     <p className="dtext">{d.explanation?.text ?? d.reasons.join(" ")}</p>
                     {d.explanation && <p className="hint">{d.explanation.source === "llm" ? "AI summary. The decision itself comes from the six checks." : "Summary from the checks."}</p>}
-                    <details><summary className="hint">Why (from the checks)</summary><ul>{d.reasons.map((r, j) => (<li key={j}>{r}</li>))}</ul></details>
+                    <details><summary className="hint">Why, and the six checks</summary>
+                      <ul>{d.reasons.map((r, j) => (<li key={j}>{r}</li>))}</ul>
+                      {d.checks && <ChecksList checks={d.checks.map((c) => ({ ...c, id: c.id as 1 | 2 | 3 | 4 | 5 | 6 }))} />}
+                    </details>
                     <div className="row">
                       {d.txHash && <a href={`${EXPLORER}/tx/${d.txHash}`} target="_blank" rel="noreferrer">View payment</a>}
                       {approveable(d) && policy && (

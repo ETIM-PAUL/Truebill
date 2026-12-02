@@ -15,6 +15,7 @@
     "@qorechain/pqc": "0.2.3",
     "@qorechain/sdk": "0.14.0",
     "truebill-envelope": "workspace:*",
+    "truebill-native": "workspace:*",
     "truebill-verify": "workspace:*",
     "viem": "~2.53.1"
   },

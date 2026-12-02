@@ -9,6 +9,7 @@ import { FilePolicy } from "./policy.js";
 import { loadConfig } from "./config.js";
 import { JsonlLog } from "./log.js";
 import { FileState } from "./state.js";
+import { WindowKeeper, noWindowKeeper } from "./window.js";
 
 // agent/.env is read here (real environment variables win). Node >= 20.12.
 const envFile = process.env.ENV_FILE ?? ".env";
@@ -24,6 +25,8 @@ const policy = new FilePolicy(cfg.policyFile);
 const state = new FileState(cfg.stateFile);
 const explainer = cfg.anthropicApiKey ? new ClaudeExplainer({ apiKey: cfg.anthropicApiKey, model: cfg.anthropicModel }) : templateExplainer;
 
+const windowKeeper = cfg.autoWindow ? new WindowKeeper({ net: { rest: cfg.restUrl, cosmosChainId: cfg.cosmosChainId }, mnemonic: cfg.mnemonic }) : noWindowKeeper;
+
 const agent = new Agent({
   publicClient: publicClient as never, walletClient, address: account.address,
   keys: Agent.keysFromMnemonic(cfg.mnemonic, cfg.kemIndex),
@@ -38,7 +41,7 @@ if (cfg.apiToken) {
     status: () => {
       const items = Object.values(state.load().items);
       const count = (s: string) => items.filter((i) => i.status === s).length;
-      return { address: account.address, dryRun: cfg.dryRun, explainer: cfg.anthropicApiKey ? "claude" : "template", lastBlock: state.load().lastBlock, paid: count("PAID"), held: count("HOLD"), rejected: count("REJECTED"), skipped: count("SKIPPED") };
+      return { address: account.address, dryRun: cfg.dryRun, explainer: cfg.anthropicApiKey ? "claude" : "template", lastBlock: state.load().lastBlock, paid: count("PAID"), held: count("HOLD"), rejected: count("REJECTED"), skipped: count("SKIPPED"), window: windowKeeper.report() };
     },
   });
   api.listen(cfg.apiPort, cfg.apiHost, () => console.log(`Dashboard API on http://${cfg.apiHost}:${cfg.apiPort} (token required)`));
@@ -50,6 +53,7 @@ let stop = false;
 process.on("SIGINT", () => { stop = true; });
 process.on("SIGTERM", () => { stop = true; process.exit(0); }); // a host stopping the machine
 while (!stop) {
+  await windowKeeper.tick(); // keeps the EVM window open so the agent can always pay; never throws
   try {
     const s = await agent.runOnce();
     if (s.newInvoices || s.paid || s.rejected) console.log(`scan to block ${s.scannedTo}: ${s.newInvoices} new, ${s.paid} paid, ${s.held} held, ${s.rejected} rejected`);

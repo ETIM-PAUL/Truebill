@@ -256,3 +256,11 @@ ul.checks.compact .mark { width: 22px; height: 22px; font-size: .75rem; }
 
 /* RainbowKit's own buttons follow the section colour instead of its default blue. */
 .app { --rk-colors-accentColor: var(--accent); --rk-colors-accentColorForeground: var(--accent-ink); }
+
+.track { margin: 18px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); border-left: 4px solid var(--muted); }
+.track .sub { margin: 0 0 4px; }
+.track-head { font-weight: 700; margin: 0 0 6px; }
+.track ul { margin: 0 0 8px; padding-left: 18px; }
+.track.established { border-left-color: var(--ok); }
+.track.caution { border-left-color: var(--warn); }
+.track .hint { margin-bottom: 0; }

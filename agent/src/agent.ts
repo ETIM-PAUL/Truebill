@@ -134,7 +134,7 @@ export class Agent {
     };
     // The decision is already final; the explainer only describes it and can never change it.
     const explanation = await (this.d.explainer ?? templateExplainer).explain(input).catch(() => templateExplainer.explain(input));
-    this.d.log.append({ ts: (this.d.now?.() ?? new Date()).toISOString(), key: item.key, action: decision.action, reasons: decision.reasons, explanation, dryRun: this.d.dryRun || undefined, ...extra });
+    this.d.log.append({ ts: (this.d.now?.() ?? new Date()).toISOString(), key: item.key, action: decision.action, reasons: decision.reasons, ...(input.checks ? { checks: input.checks } : {}), explanation, dryRun: this.d.dryRun || undefined, ...extra });
   }
 
   /** Rolling 24h total of what this agent has paid, in micro-units. */

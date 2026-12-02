@@ -29,6 +29,11 @@ export interface AgentConfig {
   /** Optional: Claude writes the plain-English explanations. Without it a deterministic template is used. */
   anthropicApiKey?: string;
   anthropicModel?: string;
+  /** QoreChain REST endpoint used to read and reopen the agent's EVM window. Unset on chains without windows (local anvil). */
+  restUrl?: string;
+  cosmosChainId: string;
+  /** Reopen the EVM window automatically (default on when restUrl is set). */
+  autoWindow: boolean;
 }
 
 const need = (env: Record<string, string | undefined>, k: string): string => {
@@ -68,5 +73,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     apiAllowOrigin: env.AGENT_API_ALLOW_ORIGIN || undefined,
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
     anthropicModel: env.ANTHROPIC_MODEL || undefined,
+    ...(() => {
+      const chainId = Number(env.CHAIN_ID ?? 9800);
+      const restUrl = (env.QORE_REST_URL || (chainId === 9800 ? "https://api-testnet.qore.host" : "")).replace(/\/+$/, "") || undefined;
+      return { restUrl, cosmosChainId: env.COSMOS_CHAIN_ID || "qorechain-diana", autoWindow: !!restUrl && !/^(0|false|off)$/i.test(env.AGENT_AUTO_WINDOW ?? "") };
+    })(),
   };
 }

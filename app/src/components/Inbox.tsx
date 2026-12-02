@@ -13,6 +13,7 @@ import { useKeys } from "../lib/keysContext";
 import { getEnvelope } from "../lib/store";
 import { scanLogs } from "../lib/logScan";
 import { ChecksList, NameNotice } from "./Checks";
+import { TrackRecord } from "./TrackRecord";
 import { registryDirectory } from "../lib/directory";
 import { buildInvoiceFile } from "../lib/publicVerify";
 
@@ -254,6 +255,8 @@ function Detail({ item, account, onBack, onChanged }: {
 
       <h3 className="sub">Safety checks</h3>
       <ChecksList checks={result.checks} />
+
+      {name && <TrackRecord issuer={invoice.issuer as Address} />}
 
       <h3 className="sub">Invoice {invoice.invoiceId}</h3>
       <dl className="kv">

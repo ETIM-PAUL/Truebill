@@ -8,6 +8,7 @@ export interface Decision {
   currency?: string;
   action: "PAY" | "HOLD" | "REJECT" | "SKIP";
   reasons: string[];
+  checks?: { id: number; title: string; passed: boolean; message: string; skipped?: boolean }[];
   txHash?: string;
   dryRun?: boolean;
   explanation?: { text: string; source: "llm" | "template" };
@@ -20,6 +21,30 @@ export interface Policy {
   dailyCap?: string;
 }
 
+/** What the agent reports about its EVM window (QoreChain only accepts EVM transactions from an account with a live one). */
+export interface WindowInfo {
+  auto: boolean;
+  live?: boolean;
+  remainingTxs?: number;
+  remainingBlocks?: number;
+  lastRenewedAt?: string;
+  problem?: string;
+}
+
+/** About one block per second on testnet (a 17,280-block window is roughly five hours). */
+const SECONDS_PER_BLOCK = 1.04;
+
+export function describeWindow(w: WindowInfo | undefined): { tone: "ok" | "warn" | "bad" | "off"; text: string; problem?: string } {
+  if (!w) return { tone: "off", text: "Not reported by this agent version." };
+  if (w.live === undefined) return w.problem ? { tone: "bad", text: "Unknown", problem: w.problem } : { tone: "off", text: w.auto ? "Not checked yet." : "Not managed by the agent." };
+  const mins = Math.floor(((w.remainingBlocks ?? 0) * SECONDS_PER_BLOCK) / 60);
+  const left = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+  const renews = w.auto ? " The agent renews it by itself." : " Not renewed automatically.";
+  if (!w.live) return { tone: "bad", text: `Closed: the agent cannot pay.${renews}`, problem: w.problem };
+  const low = (w.remainingBlocks ?? 0) < 3_600 || (w.remainingTxs ?? 0) < 40;
+  return { tone: w.problem ? "bad" : low ? "warn" : "ok", text: `Open, about ${left} and ${w.remainingTxs ?? 0} transactions left.${renews}`, problem: w.problem };
+}
+
 export interface AgentStatus {
   address: string;
   dryRun: boolean;
@@ -29,6 +54,7 @@ export interface AgentStatus {
   held: number;
   rejected: number;
   skipped: number;
+  window?: WindowInfo;
 }
 
 export class AgentApiError extends Error {

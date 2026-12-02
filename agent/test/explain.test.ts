@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ClaudeExplainer, SYSTEM_PROMPT, acceptable, buildPrompt, templateExplanation, type ExplainInput } from "../src/explain.js";
+import { ClaudeExplainer, SYSTEM_PROMPT, acceptable, buildPrompt, nextStep, templateExplanation, type ExplainInput } from "../src/explain.js";
 
 const rejectInput: ExplainInput = {
   action: "REJECT",
@@ -86,5 +86,53 @@ describe("ClaudeExplainer", () => {
     expect(acceptable("PAY", "All checks passed, so it is safe to pay.")).toBe(true);
     expect(acceptable("HOLD", "It is safe to pay.")).toBe(false);
     expect(acceptable("REJECT", "You can safely pay this.")).toBe(false);
+  });
+});
+
+describe("nextStep: what the person should do, decided by code", () => {
+  const chk = (...failed: number[]) => [1, 2, 3, 4, 5, 6].map((id) => ({ id, title: `T${id}`, passed: !failed.includes(id), message: failed.includes(id) ? "failed" : "ok" }));
+  const step = (action: ExplainInput["action"], reasons: string[], failed: number[] = []) => nextStep({ action, reasons, checks: chk(...failed) });
+
+  it("nothing to do for PAY and SKIP", () => {
+    expect(step("PAY", ["All six checks passed."])).toBe("");
+    expect(step("SKIP", ["Already paid."])).toBe("");
+  });
+  it("a forged or unregistered sender: do not pay, confirm by a trusted channel", () => {
+    expect(step("REJECT", ["x"], [2])).toMatch(/Do not pay it\..*already trust/);
+    expect(step("REJECT", ["x"], [1, 2, 4])).toMatch(/Nobody can prove/);
+  });
+  it("a changed invoice says it may have been altered", () => expect(step("REJECT", ["x"], [3])).toMatch(/may have been altered/));
+  it("an invoice for someone else is not a danger, just not theirs", () => {
+    const s = step("REJECT", ["x"], [5]);
+    expect(s).toMatch(/different account/);
+    expect(s).not.toMatch(/Do not pay/);
+  });
+  it("name doubt tells them to confirm, then approve the exact sender", () => {
+    expect(step("HOLD", ['"Acme" is not verified, and a verified business with an almost identical name exists. This may be an impersonation.'])).toMatch(/approve that sender in the dashboard/);
+  });
+  it.each([
+    [["It is not on your approved list. Approve the sender to let the agent pay it."], /Approve this sender/],
+    [["Paying this would take today's total above your daily cap of 100."], /retried automatically/],
+    [["The sender has a pending change to their payout address."], /72 hours/],
+    [["This invoice has been disputed."], /Resolve the dispute/],
+    [["The total (500) is above your limit of 100."], /per-invoice limit/],
+    [["Could not read the on-chain record. Try again."], /retrying/],
+    [["something unexpected"], /Review the reasons/],
+  ])("HOLD: %j", (reasons, re) => expect(step("HOLD", reasons as string[])).toMatch(re));
+
+  it("the template ends with the next step; a PAY has none", () => {
+    expect(templateExplanation({ ...rejectInput, checks: chk(2) }).text).toMatch(/What to do: Nobody can prove/);
+    expect(templateExplanation({ action: "PAY", reasons: ["All six checks passed."] }).text).not.toMatch(/What to do/);
+  });
+  it("the model is given the step as a fact and told to use only it", () => {
+    expect(JSON.parse(buildPrompt({ ...rejectInput, checks: chk(2) })).suggestedNextStep).toMatch(/Do not pay it/);
+    expect(JSON.parse(buildPrompt({ action: "PAY", reasons: ["ok"] })).suggestedNextStep).toBeNull();
+    expect(SYSTEM_PROMPT).toMatch(/suggestedNextStep is the approved advice/);
+  });
+  it("a model answer that says to pay a rejected invoice is still thrown away", async () => {
+    const f = (async () => new Response(JSON.stringify({ content: [{ type: "text", text: "It is safe to pay this one." }] }), { status: 200 })) as unknown as typeof fetch;
+    const e = await new ClaudeExplainer({ apiKey: "k", fetchFn: f }).explain({ ...rejectInput, checks: chk(2) });
+    expect(e.source).toBe("template");
+    expect(e.text).toMatch(/What to do/);
   });
 });
