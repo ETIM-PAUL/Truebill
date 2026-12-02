@@ -205,7 +205,7 @@ On testnet, the demo Acme is verified against this app's own domain ([proof file
 ### Track record and plain-language decisions
 
 - **Track record.** The public Verify page and the Inbox show a sender's history, read from `InvoiceAnchored` events and each invoice's outcome: invoices issued, paid through the contract, disputed, still open, how many *different* customers have paid it, and the average days to pay. It is facts, not a score. A dispute is listed first and outweighs any amount of good history. One paying customer is "limited history", because a business can pay its own invoices to build a record. Only the newest 200 invoices are read. Logic: [`reputation.ts`](app/src/lib/reputation.ts).
-- **Explained decisions.** Every agent decision gets a short plain-English explanation and a concrete "What to do" line (confirm with the supplier by a trusted channel, approve the sender, wait for the payout change, and so on). The next step is chosen by code ([`nextStep`](agent/src/explain.ts)), never by the model. With `ANTHROPIC_API_KEY` set, Claude words it naturally and is given the decision and next step as facts. Any answer that tells you to pay a non-PAY invoice, times out or fails is replaced by the built-in text. The dashboard shows the explanation, the reasons and the six checks behind each decision. To turn Claude on in the hosted agent, put `ANTHROPIC_API_KEY` in `agent/.env` and run `scripts/fly-agent-deploy.sh truebill truebill.lysthq.com`.
+- **Explained decisions.** Every agent decision gets a short plain-English explanation and a concrete "What to do" line (confirm with the supplier by a trusted channel, approve the sender, wait for the payout change, and so on). The next step is chosen by code ([`nextStep`](agent/src/explain.ts)), never by the model. With `OPENAI_API_KEY` set (or `ANTHROPIC_API_KEY`), a model words it naturally and is given the decision and next step as facts. OpenAI is used when its key is set; set `EXPLAINER_PROVIDER` to `openai`, `anthropic` or `template` to choose. Any answer that tells you to pay a non-PAY invoice, times out or fails is replaced by the built-in text. The dashboard shows the explanation, the reasons and the six checks behind each decision. To turn it on in the hosted agent, put `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`, default `gpt-4o-mini`) in `agent/.env` and run `scripts/fly-agent-deploy.sh truebill truebill.lysthq.com`. The provider receives each invoice's line descriptions and memo, so leave the key unset if that is not acceptable; the built-in text needs nothing sent anywhere.
 
 ### The agent keeps its own EVM window open
 
@@ -257,7 +257,7 @@ Everything below is used under its own licence. Application code in this reposit
 - **Crypto helpers:** [@scure/bip39](https://github.com/paulmillr/scure-bip39) (recovery phrases).
 - **Contracts and tooling:** [Foundry](https://book.getfoundry.sh/) (forge, anvil) and `forge-std`, [Slither](https://github.com/crytic/slither) (static analysis), Solidity 0.8.24.
 - **Testing:** [Vitest](https://vitest.dev), [Playwright](https://playwright.dev) (`playwright-core`, driving Chrome), [tsx](https://github.com/privatenumber/tsx), TypeScript.
-- **AI:** Claude (Anthropic) wrote most of the code under human direction, and optionally writes the agent's plain-English explanations. See [AI_USAGE.md](AI_USAGE.md).
+- **AI:** Claude (Anthropic) wrote most of the code under human direction, and the agent's plain-English explanations can optionally be written by OpenAI or Claude. See [AI_USAGE.md](AI_USAGE.md).
 
 ## Licence
 

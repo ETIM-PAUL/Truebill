@@ -6,5 +6,5 @@ export { loadConfig, type AgentConfig } from "./config.js";
 export { JsonlLog, MemoryLog, type DecisionEntry, type DecisionLog } from "./log.js";
 export { FileState, MemoryState, type StateStore, type AgentState } from "./state.js";
 export { createAgentApi, readDecisions, type ApiOptions } from "./api.js";
-export { ClaudeExplainer, templateExplainer, templateExplanation, buildPrompt, acceptable, type Explainer, type Explanation, type ExplainInput } from "./explain.js";
+export { ClaudeExplainer, OpenAIExplainer, templateExplainer, templateExplanation, buildPrompt, acceptable, type Explainer, type Explanation, type ExplainInput } from "./explain.js";
 export { FilePolicy, MemoryPolicy, validatePolicy, DEFAULT_POLICY, type Policy, type PolicyStore } from "./policy.js";

@@ -34,7 +34,7 @@ The TrueBill agent pays invoices on a customer's behalf. **A language model neve
 | --- | --- |
 | **Decides authenticity, destination, amount, whether to pay** | Plain code only: the six checks (`packages/truebill-verify`), `decide()` in `agent/src/decide.ts`, and the human's policy (approved senders, caps). Payment calls take only an invoice key; funds can only reach the registry payout. |
 | **What the model does** | Writes a 2 to 4 sentence plain-English explanation of a decision that is already final, for the dashboard and log. |
-| **Model** | Optional. Claude Haiku 5.5 (`claude-haiku-5-5`) when `ANTHROPIC_API_KEY` is set (override with `ANTHROPIC_MODEL`); otherwise a deterministic template built from the checker's own messages. Each log entry records whether its explanation came from the model or the template. |
+| **Model** | Optional. OpenAI (`gpt-4o-mini` by default, override with `OPENAI_MODEL`) when `OPENAI_API_KEY` is set, else Claude Haiku 5.5 (`claude-haiku-5-5`) when `ANTHROPIC_API_KEY` is set; `EXPLAINER_PROVIDER` picks one when both are; otherwise a deterministic template built from the checker's own messages. Each log entry records whether its explanation came from the model or the template. |
 | **What it is forbidden to do** | Change or soften the decision; call an invoice safe unless the decision was PAY; follow instructions found in invoice text; repeat links or contact details from it. |
 | **What it sees** | The decision, the six check results and the invoice's fields. Text typed by the sender (line descriptions, memo) is wrapped in `<untrusted_invoice_text>` tags, capped at 300 characters, with any nested tags stripped. |
 
@@ -49,6 +49,6 @@ The TrueBill agent pays invoices on a customer's behalf. **A language model neve
 - The explanation can never alter an action: it is computed after `decide()` and only stored alongside it.
 - Policy cannot turn a failed check into a payment (it can only turn PAY into HOLD).
 
-**Not tested:** the live Claude API (no key available while building). The request shape, headers, model name, and every fallback path are tested with a stand-in.
+**Not tested:** the live OpenAI and Claude APIs (no keys available while building). The request shape, headers, model name, and every fallback path are tested with a stand-in.
 
 **Not built:** matching invoices against purchase orders or expected amounts with the model.

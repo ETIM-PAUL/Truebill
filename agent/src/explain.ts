@@ -138,4 +138,42 @@ export class ClaudeExplainer implements Explainer {
   }
 }
 
+export interface OpenAIOptions {
+  apiKey: string;
+  /** Default: gpt-4o-mini, plenty for a short explanation. Override with OPENAI_MODEL. */
+  model?: string;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+  baseUrl?: string;
+}
+
+/**
+ * Same job and same guard rails as {@link ClaudeExplainer}, using OpenAI's Chat Completions API. It is told the decision,
+ * cannot change it, and any failure, refusal, timeout or out-of-policy answer falls back to the deterministic template.
+ */
+export class OpenAIExplainer implements Explainer {
+  constructor(private o: OpenAIOptions) {}
+  async explain(i: ExplainInput): Promise<Explanation> {
+    const f = this.o.fetchFn ?? fetch;
+    try {
+      const res = await f(`${this.o.baseUrl ?? "https://api.openai.com"}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.o.apiKey}` },
+        body: JSON.stringify({
+          model: this.o.model ?? "gpt-4o-mini",
+          max_completion_tokens: 300,
+          messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: buildPrompt(i) }],
+        }),
+        signal: AbortSignal.timeout(this.o.timeoutMs ?? 10_000),
+      });
+      if (!res.ok) return templateExplanation(i);
+      const body = (await res.json()) as { choices?: { message?: { content?: string | null; refusal?: string | null } }[] };
+      const text = (body.choices?.[0]?.message?.content ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CHARS);
+      return acceptable(i.action, text) ? { text, source: "llm" } : templateExplanation(i);
+    } catch {
+      return templateExplanation(i);
+    }
+  }
+}
+
 export const templateExplainer: Explainer = { explain: async (i) => templateExplanation(i) };

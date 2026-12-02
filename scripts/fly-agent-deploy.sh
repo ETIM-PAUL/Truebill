@@ -25,7 +25,7 @@ fi
 
 # A missing optional key is fine: "|| true" stops grep's exit status 1 from ending the script under set -e.
 get() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- || true; }
-KEY="$(get AGENT_PRIVATE_KEY)"; PHRASE="$(get AGENT_MNEMONIC)"; TOKEN="$(get AGENT_API_TOKEN)"; CLAUDE="$(get ANTHROPIC_API_KEY)"
+KEY="$(get AGENT_PRIVATE_KEY)"; PHRASE="$(get AGENT_MNEMONIC)"; TOKEN="$(get AGENT_API_TOKEN)"; CLAUDE="$(get ANTHROPIC_API_KEY)"; OPENAI="$(get OPENAI_API_KEY)"; PROVIDER="$(get EXPLAINER_PROVIDER)"; OAIMODEL="$(get OPENAI_MODEL)"
 [[ "$KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || { echo "AGENT_PRIVATE_KEY in $ENV_FILE is missing or malformed." >&2; exit 1; }
 [ -n "$PHRASE" ] || { echo "AGENT_MNEMONIC in $ENV_FILE is missing." >&2; exit 1; }
 [ "${#TOKEN}" -ge 32 ] || { echo "AGENT_API_TOKEN must be 32+ characters when the dashboard is on the internet. Make one: openssl rand -hex 24" >&2; exit 1; }
@@ -46,6 +46,9 @@ echo "Setting secrets (values are not printed)"
   printf 'AGENT_MNEMONIC="%s"\n' "$PHRASE"
   printf 'AGENT_API_TOKEN="%s"\n' "$TOKEN"
   [ -z "$CLAUDE" ] || printf 'ANTHROPIC_API_KEY="%s"\n' "$CLAUDE"
+  [ -z "$OPENAI" ] || printf 'OPENAI_API_KEY="%s"\n' "$OPENAI"
+  [ -z "$PROVIDER" ] || printf 'EXPLAINER_PROVIDER="%s"\n' "$PROVIDER"
+  [ -z "$OAIMODEL" ] || printf 'OPENAI_MODEL="%s"\n' "$OAIMODEL"
 } | fly secrets import -a "$APP" --stage >/dev/null
 
 fly deploy -a "$APP" --config fly.agent.toml --ha=false \

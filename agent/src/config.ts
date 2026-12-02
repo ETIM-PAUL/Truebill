@@ -26,9 +26,13 @@ export interface AgentConfig {
   /** Interface the dashboard API listens on. Default 127.0.0.1; set 0.0.0.0 when a host proxies to it (Fly.io). */
   apiHost: string;
   apiAllowOrigin?: string;
-  /** Optional: Claude writes the plain-English explanations. Without it a deterministic template is used. */
+  /** Optional: a model writes the plain-English explanations (it can never change a decision). Without a key a deterministic template is used. */
   anthropicApiKey?: string;
   anthropicModel?: string;
+  openaiApiKey?: string;
+  openaiModel?: string;
+  /** Which provider to use when both keys are set. Default: openai. */
+  explainerProvider?: "openai" | "anthropic" | "template";
   /** QoreChain REST endpoint used to read and reopen the agent's EVM window. Unset on chains without windows (local anvil). */
   restUrl?: string;
   cosmosChainId: string;
@@ -73,6 +77,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     apiAllowOrigin: env.AGENT_API_ALLOW_ORIGIN || undefined,
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
     anthropicModel: env.ANTHROPIC_MODEL || undefined,
+    openaiApiKey: env.OPENAI_API_KEY || undefined,
+    openaiModel: env.OPENAI_MODEL || undefined,
+    explainerProvider: (() => {
+      const v = (env.EXPLAINER_PROVIDER ?? "").trim().toLowerCase();
+      if (!v) return undefined;
+      if (v !== "openai" && v !== "anthropic" && v !== "template") throw new Error('EXPLAINER_PROVIDER must be "openai", "anthropic" or "template".');
+      return v;
+    })(),
     ...(() => {
       const chainId = Number(env.CHAIN_ID ?? 9800);
       const restUrl = (env.QORE_REST_URL || (chainId === 9800 ? "https://api-testnet.qore.host" : "")).replace(/\/+$/, "") || undefined;

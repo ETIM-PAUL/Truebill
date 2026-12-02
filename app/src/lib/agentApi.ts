@@ -48,7 +48,7 @@ export function describeWindow(w: WindowInfo | undefined): { tone: "ok" | "warn"
 export interface AgentStatus {
   address: string;
   dryRun: boolean;
-  explainer: "claude" | "template";
+  explainer: "openai" | "claude" | "template";
   lastBlock: string;
   paid: number;
   held: number;

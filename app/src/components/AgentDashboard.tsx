@@ -92,7 +92,7 @@ export function AgentDashboard() {
               <dl className="kv">
                 <dt>Pays from</dt><dd className="mono">{status.address}</dd>
                 <dt>Mode</dt><dd>{status.dryRun ? "Dry run: decides and logs, never pays" : "Live"}</dd>
-                <dt>Explanations</dt><dd>{status.explainer === "claude" ? "Written by Claude" : "Built-in summaries"}</dd>
+                <dt>Explanations</dt><dd>{status.explainer === "openai" ? "Written by OpenAI" : status.explainer === "claude" ? "Written by Claude" : "Built-in summaries"}</dd>
                 <dt>EVM window</dt><dd data-testid="window-status">{describeWindow(status.window).text}</dd>
                 <dt>Totals</dt><dd>{status.paid} paid · {status.held} on hold · {status.rejected} rejected · {status.skipped} skipped</dd>
               </dl>

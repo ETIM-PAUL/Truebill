@@ -4,7 +4,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { viemBusinessDirectory, viemChainReader } from "truebill-verify/viem";
 import { createAgentApi } from "./api.js";
 import { Agent } from "./agent.js";
-import { ClaudeExplainer, templateExplainer } from "./explain.js";
+import { chooseExplainer } from "./explainerChoice.js";
 import { FilePolicy } from "./policy.js";
 import { loadConfig } from "./config.js";
 import { JsonlLog } from "./log.js";
@@ -23,7 +23,7 @@ const walletClient = createWalletClient({ account, chain, transport: http(cfg.rp
 
 const policy = new FilePolicy(cfg.policyFile);
 const state = new FileState(cfg.stateFile);
-const explainer = cfg.anthropicApiKey ? new ClaudeExplainer({ apiKey: cfg.anthropicApiKey, model: cfg.anthropicModel }) : templateExplainer;
+const { kind: explainerKind, explainer } = chooseExplainer(cfg);
 
 const windowKeeper = cfg.autoWindow ? new WindowKeeper({ net: { rest: cfg.restUrl, cosmosChainId: cfg.cosmosChainId }, mnemonic: cfg.mnemonic }) : noWindowKeeper;
 
@@ -41,7 +41,7 @@ if (cfg.apiToken) {
     status: () => {
       const items = Object.values(state.load().items);
       const count = (s: string) => items.filter((i) => i.status === s).length;
-      return { address: account.address, dryRun: cfg.dryRun, explainer: cfg.anthropicApiKey ? "claude" : "template", lastBlock: state.load().lastBlock, paid: count("PAID"), held: count("HOLD"), rejected: count("REJECTED"), skipped: count("SKIPPED"), window: windowKeeper.report() };
+      return { address: account.address, dryRun: cfg.dryRun, explainer: explainerKind, lastBlock: state.load().lastBlock, paid: count("PAID"), held: count("HOLD"), rejected: count("REJECTED"), skipped: count("SKIPPED"), window: windowKeeper.report() };
     },
   });
   api.listen(cfg.apiPort, cfg.apiHost, () => console.log(`Dashboard API on http://${cfg.apiHost}:${cfg.apiPort} (token required)`));
