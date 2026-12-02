@@ -93,11 +93,12 @@ export function AgentDashboard() {
                 <dt>Pays from</dt><dd className="mono">{status.address}</dd>
                 <dt>Mode</dt><dd>{status.dryRun ? "Dry run: decides and logs, never pays" : "Live"}</dd>
                 <dt>Explanations</dt><dd>{status.explainer === "openai" ? "Written by OpenAI" : status.explainer === "claude" ? "Written by Claude" : "Built-in summaries"}</dd>
-                <dt>EVM window</dt><dd data-testid="window-status">{describeWindow(status.window).text}</dd>
+                {status.lane && <><dt>Payments</dt><dd data-testid="lane-status">{status.lane === "pq" ? "Post-quantum signed: each payment is a native-lane transaction carrying an ML-DSA-87 signature. No EVM window needed." : "Classical EVM transactions (they need an open EVM window)."}</dd></>}
+                {status.lane !== "pq" && <><dt>EVM window</dt><dd data-testid="window-status">{describeWindow(status.window).text}</dd></>}
                 <dt>Totals</dt><dd>{status.paid} paid · {status.held} on hold · {status.rejected} rejected · {status.skipped} skipped</dd>
               </dl>
             )}
-            {status && describeWindow(status.window).problem && <div className="banner bad" role="alert" data-testid="window-problem">{describeWindow(status.window).problem}</div>}
+            {status && status.lane !== "pq" && describeWindow(status.window).problem && <div className="banner bad" role="alert" data-testid="window-problem">{describeWindow(status.window).problem}</div>}
             {error && <div className="banner bad" role="alert">{error}</div>}
           </section>
 
@@ -124,6 +125,7 @@ export function AgentDashboard() {
                     </details>
                     <div className="row">
                       {d.txHash && <a href={`${EXPLORER}/tx/${d.txHash}`} target="_blank" rel="noreferrer">View payment</a>}
+                      {d.lane === "pq" && <span className="badge green" title="Sent as a native-lane transaction carrying an ML-DSA-87 signature">Post-quantum signed</span>}
                       {approveable(d) && policy && (
                         <button className="secondary" type="button" onClick={() => void save(withSender(policy, d.issuer!))}>Approve this sender</button>
                       )}

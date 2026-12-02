@@ -317,6 +317,74 @@ describe.skipIf(!have)("agent loop on a real chain", () => {
     await agent.runOnce(); // clean up: the real agent pays it
   }, 120_000);
 
+  describe("post-quantum payment lane", () => {
+    const mkAgent = async (pqSender: (calls: { to: Address; data: Hex }[]) => Promise<string>, l = new MemoryLog()) => ({
+      l,
+      a: new Agent({
+        publicClient: pub as never, walletClient: wallet(2), address: agentAcct.address, keys: Agent.keysFromMnemonic(agentMnemonic),
+        chain: viemChainReader(pub as never, registry, anchor), anchor, token, log: l, state: new MemoryState(), blockChunk: 50n, allowedStoreOrigins: [STORE],
+        fromBlock: await pub.getBlockNumber(), pqSender,
+      }),
+    });
+    // Stands in for the native lane: executes the calls in order from the agent's own account, like MsgCrossVMCall does.
+    const viaNative = (seen: { to: Address; data: Hex }[][]) => async (calls: { to: Address; data: Hex }[]) => {
+      seen.push(calls);
+      for (const c of calls) await pub.waitForTransactionReceipt({ hash: await wallet(2).sendTransaction({ to: c.to, data: c.data, account: wallet(2).account!, chain: wallet(2).chain }) });
+      return "ABCDEF0123456789".repeat(4);
+    };
+
+    it("pays through the post-quantum sender: approve then pay in one batch, logged as lane pq, funds only to the payout", async () => {
+      const seen: { to: Address; data: Hex }[][] = [];
+      const { a, l } = await mkAgent(viaNative(seen));
+      const inv = invoice(acme.address, "33");
+      const key = await supplierSend(1, acmeKeys, inv);
+      const payout = (await pub.readContract({ address: registry, abi: registryAbi, functionName: "payoutOf", args: [acme.address] })) as Address; // earlier tests changed it
+      const before = { payout: await bal(payout), agent: await bal(agentAcct.address) };
+      expect((await a.runOnce()).paid).toBe(1);
+      expect(await bal(payout)).toBe(before.payout + U(33));
+      expect(await bal(agentAcct.address)).toBe(before.agent - U(33));
+      expect(seen).toHaveLength(1); // one transaction, not two
+      expect(seen[0]!.map((c) => c.to)).toEqual([token, anchor]); // approve on the token, then pay on the anchor
+      const e = l.entries.find((x) => x.invoiceId === inv.invoiceId)!;
+      expect(e).toMatchObject({ action: "PAY", lane: "pq", txHash: "ABCDEF0123456789".repeat(4) });
+      const rec = await pub.readContract({ address: anchor, abi: anchorAbi, functionName: "getInvoice", args: [key] }) as { paidVia: number };
+      expect(rec.paidVia).toBe(1);
+    }, 120_000);
+
+    it("skips the approval when the allowance already covers it", async () => {
+      const seen: { to: Address; data: Hex }[][] = [];
+      const { a } = await mkAgent(viaNative(seen));
+      await pub.waitForTransactionReceipt({ hash: await wallet(2).writeContract({ address: token, abi: tokenAbi, functionName: "approve", args: [anchor, U(500)], account: wallet(2).account!, chain: wallet(2).chain }) });
+      await supplierSend(1, acmeKeys, invoice(acme.address, "12"));
+      expect((await a.runOnce()).paid).toBe(1);
+      expect(seen[0]!.map((c) => c.to)).toEqual([anchor]);
+    }, 120_000);
+
+    it("a refused post-quantum transaction holds the invoice with a plain reason and moves no money", async () => {
+      const { a, l } = await mkAgent(async () => { throw new Error("The chain refused the transaction (code 5): insufficient fee"); });
+      const inv = invoice(acme.address, "9");
+      await supplierSend(1, acmeKeys, inv);
+      const before = await bal(agentAcct.address);
+      const s = await a.runOnce();
+      expect(s).toMatchObject({ paid: 0, held: 1 });
+      expect(await bal(agentAcct.address)).toBe(before);
+      const e = l.entries.find((x) => x.invoiceId === inv.invoiceId)!;
+      expect(e.action).toBe("HOLD");
+      expect(e.lane).toBeUndefined();
+      await agent.runOnce(); // clean up: the default (classical) agent pays it
+    }, 120_000);
+
+    it("never trusts the sender's say-so: a 'successful' batch that paid nothing is not recorded as PAID", async () => {
+      const { a, l } = await mkAgent(async () => "DEADBEEF".repeat(8)); // claims success, does nothing
+      const inv = invoice(acme.address, "7");
+      await supplierSend(1, acmeKeys, inv);
+      const s = await a.runOnce();
+      expect(s.paid).toBe(0);
+      expect(l.entries.find((x) => x.invoiceId === inv.invoiceId)!.action).toBe("HOLD");
+      await agent.runOnce(); // clean up
+    }, 120_000);
+  });
+
   describe("hostile input from the chain", () => {
     const mkAgent = async (o: { fetchFn?: typeof fetch; now?: () => Date; maxPerPoll?: number; pol?: MemoryPolicy } = {}) => {
       const l = new MemoryLog();

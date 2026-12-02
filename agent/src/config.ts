@@ -36,6 +36,11 @@ export interface AgentConfig {
   /** QoreChain REST endpoint used to read and reopen the agent's EVM window. Unset on chains without windows (local anvil). */
   restUrl?: string;
   cosmosChainId: string;
+  /**
+   * How payments are sent. "pq" (default when a REST endpoint is known): native-lane transactions that carry a post-quantum
+   * signature and need no EVM window. "evm": classical EVM transactions (needs a live window; see autoWindow).
+   */
+  txLane: "pq" | "evm";
   /** Reopen the EVM window automatically (default on when restUrl is set). */
   autoWindow: boolean;
 }
@@ -88,7 +93,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(() => {
       const chainId = Number(env.CHAIN_ID ?? 9800);
       const restUrl = (env.QORE_REST_URL || (chainId === 9800 ? "https://api-testnet.qore.host" : "")).replace(/\/+$/, "") || undefined;
-      return { restUrl, cosmosChainId: env.COSMOS_CHAIN_ID || "qorechain-diana", autoWindow: !!restUrl && !/^(0|false|off)$/i.test(env.AGENT_AUTO_WINDOW ?? "") };
+      const want = (env.AGENT_TX_LANE ?? "").trim().toLowerCase();
+      if (want && want !== "pq" && want !== "evm") throw new Error('AGENT_TX_LANE must be "pq" or "evm".');
+      if (want === "pq" && !restUrl) throw new Error('AGENT_TX_LANE=pq needs QORE_REST_URL (a QoreChain REST endpoint).');
+      const txLane = (want || (restUrl ? "pq" : "evm")) as "pq" | "evm";
+      // A window is only needed for classical EVM transactions.
+      return { restUrl, cosmosChainId: env.COSMOS_CHAIN_ID || "qorechain-diana", txLane, autoWindow: txLane === "evm" && !!restUrl && !/^(0|false|off)$/i.test(env.AGENT_AUTO_WINDOW ?? "") };
     })(),
   };
 }

@@ -17,6 +17,8 @@ export interface DecisionEntry {
   /** The six check results behind the decision (absent when the invoice could not be opened). */
   checks?: { id: number; title: string; passed: boolean; message: string; skipped?: boolean }[];
   txHash?: string;
+  /** How the payment was sent: "pq" = native-lane transaction carrying a post-quantum (ML-DSA-87) signature; "evm" = classical EVM transaction. */
+  lane?: "pq" | "evm";
   dryRun?: boolean;
   /** Plain-English summary. The decision above is made by code; this only describes it. */
   explanation?: { text: string; source: "llm" | "template" };

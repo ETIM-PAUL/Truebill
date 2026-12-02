@@ -6,7 +6,7 @@
  * transactions and value). A window lasts about five hours, so anything that sends EVM transactions for longer must reopen it.
  */
 import {
-  EthNativeSigner, calculateFee, deriveUnifiedAccount, fetchEvmWindow, openEvmWindowMsg, recommendedGasPriceUqor,
+  EthNativeSigner, calculateFee, deriveUnifiedAccount, fetchEvmWindow, msg, openEvmWindowMsg, recommendedGasPriceUqor,
   type EthBroadcaster, type EthTxParams, type UnifiedAccount,
 } from "@qorechain/sdk";
 
@@ -140,3 +140,46 @@ export async function readWindow(net: NativeNet, cosmos: string, f: Fetch = fetc
 }
 
 export { deriveUnifiedAccount };
+
+/** A call into an EVM contract: its address and ABI-encoded calldata. */
+export interface EvmCall {
+  to: string;
+  data: string;
+}
+
+const hexBytes = (h: string): Uint8Array => {
+  const x = h.replace(/^0x/, "");
+  if (x.length % 2 || /[^0-9a-fA-F]/.test(x)) throw new Error("calldata is not valid hex");
+  return Uint8Array.from(x.match(/../g) ?? [], (b) => parseInt(b, 16));
+};
+
+/**
+ * Sends contract calls as ONE native-lane transaction carrying a post-quantum signature.
+ *
+ * Each call becomes a `MsgCrossVMCall` into the EVM, so the whole transaction is hybrid-signed (secp256k1 plus
+ * ML-DSA-87), unlike an EVM-lane transaction, which is classical by design. Verified on QoreChain testnet: the contract
+ * sees the sender's own EVM address as `msg.sender`, and no EVM authorisation window is needed. Several calls in one
+ * transaction run in order and succeed or fail together.
+ *
+ * Returns the transaction hash. Throws a plain Error with the chain's reason if it is refused or reverts.
+ */
+export async function sendEvmCallsHybrid(
+  net: NativeNet,
+  mnemonic: string,
+  calls: readonly EvmCall[],
+  opts: { gasPerCall?: number; fetchFn?: Fetch; memo?: string } = {},
+): Promise<string> {
+  if (!net.rest || !net.cosmosChainId) throw new Error("This network has no REST endpoint, so a post-quantum transaction cannot be sent.");
+  if (!calls.length) throw new Error("No calls to send.");
+  const f = opts.fetchFn ?? fetch;
+  const { account, signer } = await signerFor(net, mnemonic, "hybrid");
+  const messages = calls.map((c) =>
+    msg.crossvm.crossVmCall({ sender: account.cosmos, sourceVm: "cosmwasm", targetVm: "evm", targetContract: c.to, payload: hexBytes(c.data), funds: [], async: false, asyncGasLimit: "0", asyncMaxFactor: "0" } as never),
+  );
+  const seq = await fetchAccountSeq(net.rest, account.cosmos, f);
+  // An approve measured 292,019 gas including the post-quantum verification; the limit is what is charged, so keep it tight.
+  const fee = await feeFor(net, (opts.gasPerCall ?? 600_000) * calls.length, f);
+  const r = await signer.signAndBroadcast(restBroadcaster(net.rest, f), { chainId: net.cosmosChainId, accountNumber: seq.accountNumber, sequence: seq.sequence, fee, messages, memo: opts.memo ?? "truebill" } as never);
+  if (r.code !== 0) throw new Error(`The chain refused the transaction (code ${r.code}): ${r.rawLog ?? "no detail"}`);
+  return r.transactionHash;
+}

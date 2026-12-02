@@ -1,7 +1,7 @@
 import { describePayError } from "./payError";
 import { deriveBusinessKeys, formatAmount, getEnvelope, openInvoice, parseAmount, EnvelopeError, type Invoice, type SealKeyPair } from "truebill-envelope";
 import { verifyInvoice, type ChainReader, type VerifyResult } from "truebill-verify";
-import { type Address, type Hex, type PublicClient, type WalletClient } from "viem";
+import { encodeFunctionData, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
 import { invoiceAnchorAgentAbi } from "./abi.js";
 import { classifyEnvelopeProblem, decide, type Decision } from "./decide.js";
 import type { DecisionEntry, DecisionLog } from "./log.js";
@@ -18,6 +18,12 @@ const erc20Abi = [
 export interface AgentDeps {
   publicClient: PublicClient;
   walletClient: WalletClient;
+  /**
+   * Sends contract calls as one native-lane transaction carrying a post-quantum signature (see truebill-native).
+   * When set, payments use it instead of the classical EVM lane, which needs no EVM window. Calls run in order and
+   * succeed or fail together.
+   */
+  pqSender?: (calls: { to: Address; data: Hex }[]) => Promise<string>;
   /** The address the agent pays from; invoices must be addressed to it. */
   address: Address;
   /** Agent's ML-KEM key pair (from its recovery phrase) for opening envelopes. */
@@ -209,10 +215,10 @@ export class Agent {
         return;
       } else {
         try {
-          const txHash = await this.pay(item, invoice);
+          const { txHash, lane } = await this.pay(item, invoice);
           item.amount = parseAmount(invoice.total, "total").toString();
           item.paidAt = (d.now?.() ?? new Date()).toISOString();
-          await this.record(item, { action: "PAY", reasons: ["All six checks passed; paid to the registry payout address."] }, { ...base, txHash }, "PAID", { invoice, result });
+          await this.record(item, { action: "PAY", reasons: ["All six checks passed; paid to the registry payout address."] }, { ...base, txHash, lane }, "PAID", { invoice, result });
         } catch (e) {
           await this.record(item, { action: "HOLD", reasons: [`Payment not completed: ${describePayError(e)}`] }, base, "HOLD", { invoice, result });
         }
@@ -225,23 +231,42 @@ export class Agent {
   }
 
   /** approve (exact amount, only if needed) then pay(key). Funds can only go to the registry payout; there is no address argument. */
-  private async pay(item: Item, invoice: Invoice): Promise<Hex> {
+  private async pay(item: Item, invoice: Invoice): Promise<{ txHash: string; lane: "pq" | "evm" }> {
     const d = this.d;
     const amount = parseAmount(invoice.total, "total");
     const balance = await d.publicClient.readContract({ address: d.token, abi: erc20Abi, functionName: "balanceOf", args: [d.address] });
     if (balance < amount) throw new Error(`insufficient balance (${formatAmount(balance)} < ${invoice.total})`);
     const allowance = await d.publicClient.readContract({ address: d.token, abi: erc20Abi, functionName: "allowance", args: [d.address, d.anchor] });
-    const account = d.walletClient.account!;
-    if (allowance < amount) {
-      const ah = await d.walletClient.writeContract({ address: d.token, abi: erc20Abi, functionName: "approve", args: [d.anchor, amount], account, chain: d.walletClient.chain });
-      const ar = await d.publicClient.waitForTransactionReceipt({ hash: ah });
-      if (ar.status !== "success") throw new Error("approval transaction failed");
+    const needApprove = allowance < amount;
+    let txHash: string;
+    let lane: "pq" | "evm";
+    if (d.pqSender) {
+      // One post-quantum-signed transaction: approve (only if needed) then pay, atomically.
+      lane = "pq";
+      const calls: { to: Address; data: Hex }[] = [];
+      if (needApprove) calls.push({ to: d.token, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [d.anchor, amount] }) });
+      calls.push({ to: d.anchor, data: encodeFunctionData({ abi: invoiceAnchorAgentAbi, functionName: "pay", args: [item.key] }) });
+      txHash = await d.pqSender(calls);
+    } else {
+      lane = "evm";
+      const account = d.walletClient.account!;
+      if (needApprove) {
+        const ah = await d.walletClient.writeContract({ address: d.token, abi: erc20Abi, functionName: "approve", args: [d.anchor, amount], account, chain: d.walletClient.chain });
+        const ar = await d.publicClient.waitForTransactionReceipt({ hash: ah });
+        if (ar.status !== "success") throw new Error("approval transaction failed");
+      }
+      const ph = await d.walletClient.writeContract({ address: d.anchor, abi: invoiceAnchorAgentAbi, functionName: "pay", args: [item.key], account, chain: d.walletClient.chain });
+      const pr = await d.publicClient.waitForTransactionReceipt({ hash: ph });
+      if (pr.status !== "success") throw new Error("pay transaction failed");
+      txHash = ph;
     }
-    const ph = await d.walletClient.writeContract({ address: d.anchor, abi: invoiceAnchorAgentAbi, functionName: "pay", args: [item.key], account, chain: d.walletClient.chain });
-    const pr = await d.publicClient.waitForTransactionReceipt({ hash: ph });
-    if (pr.status !== "success") throw new Error("pay transaction failed");
-    const after = await d.publicClient.readContract({ address: d.anchor, abi: invoiceAnchorAgentAbi, functionName: "getInvoice", args: [item.key] });
+    // Trust the chain's state, not the transaction's say-so. The EVM read can trail the native lane by a block or two.
+    let after = await d.publicClient.readContract({ address: d.anchor, abi: invoiceAnchorAgentAbi, functionName: "getInvoice", args: [item.key] });
+    for (let i = 0; i < 4 && after.paidVia !== 1 && lane === "pq"; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      after = await d.publicClient.readContract({ address: d.anchor, abi: invoiceAnchorAgentAbi, functionName: "getInvoice", args: [item.key] });
+    }
     if (after.paidVia !== 1) throw new Error("payment did not register on chain");
-    return ph;
+    return { txHash, lane };
   }
 }

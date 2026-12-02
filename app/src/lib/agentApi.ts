@@ -10,6 +10,8 @@ export interface Decision {
   reasons: string[];
   checks?: { id: number; title: string; passed: boolean; message: string; skipped?: boolean }[];
   txHash?: string;
+  /** "pq": a native-lane transaction carrying a post-quantum (ML-DSA-87) signature. "evm": a classical EVM transaction. */
+  lane?: "pq" | "evm";
   dryRun?: boolean;
   explanation?: { text: string; source: "llm" | "template" };
 }
@@ -54,6 +56,7 @@ export interface AgentStatus {
   held: number;
   rejected: number;
   skipped: number;
+  lane?: "pq" | "evm";
   window?: WindowInfo;
 }
 

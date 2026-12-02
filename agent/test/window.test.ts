@@ -99,14 +99,22 @@ describe("WindowKeeper", () => {
 
 describe("window config", () => {
   const base = { AGENT_PRIVATE_KEY: "0x" + "1".repeat(64), BUSINESS_REGISTRY: "0x" + "2".repeat(40), INVOICE_ANCHOR: "0x" + "3".repeat(40), AGENT_MNEMONIC: "m", STORE_ORIGINS: "https://s.example" };
-  it("is on by default for testnet", () => {
-    expect(loadConfig(base)).toMatchObject({ autoWindow: true, restUrl: "https://api-testnet.qore.host", cosmosChainId: "qorechain-diana" });
+  it("testnet defaults to the post-quantum lane, which needs no window", () => {
+    expect(loadConfig(base)).toMatchObject({ txLane: "pq", autoWindow: false, restUrl: "https://api-testnet.qore.host", cosmosChainId: "qorechain-diana" });
   });
-  it("is off for a local chain with no REST endpoint", () => {
-    expect(loadConfig({ ...base, CHAIN_ID: "31337" })).toMatchObject({ autoWindow: false, restUrl: undefined });
+  it("the classical lane turns window renewal on", () => {
+    expect(loadConfig({ ...base, AGENT_TX_LANE: "evm" })).toMatchObject({ txLane: "evm", autoWindow: true });
+    expect(loadConfig({ ...base, AGENT_TX_LANE: "evm", AGENT_AUTO_WINDOW: "false" }).autoWindow).toBe(false);
   });
-  it("can be switched off, or pointed elsewhere", () => {
-    expect(loadConfig({ ...base, AGENT_AUTO_WINDOW: "false" }).autoWindow).toBe(false);
-    expect(loadConfig({ ...base, CHAIN_ID: "31337", QORE_REST_URL: "http://r/" })).toMatchObject({ autoWindow: true, restUrl: "http://r" });
+  it("refuses an unknown lane, and the pq lane without a REST endpoint", () => {
+    expect(() => loadConfig({ ...base, AGENT_TX_LANE: "fast" })).toThrow(/AGENT_TX_LANE/);
+    expect(() => loadConfig({ ...base, CHAIN_ID: "31337", AGENT_TX_LANE: "pq" })).toThrow(/QORE_REST_URL/);
+  });
+  it("a local chain with no REST endpoint uses the EVM lane and no window renewal", () => {
+    expect(loadConfig({ ...base, CHAIN_ID: "31337" })).toMatchObject({ txLane: "evm", autoWindow: false, restUrl: undefined });
+  });
+  it("a REST endpoint can be supplied for another chain", () => {
+    expect(loadConfig({ ...base, CHAIN_ID: "31337", QORE_REST_URL: "http://r/" })).toMatchObject({ txLane: "pq", restUrl: "http://r" });
+    expect(loadConfig({ ...base, CHAIN_ID: "31337", QORE_REST_URL: "http://r/", AGENT_TX_LANE: "evm" })).toMatchObject({ autoWindow: true });
   });
 });
