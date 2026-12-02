@@ -1,4 +1,5 @@
 import { BUSINESS_REGISTRY, CHAIN_ID, CURRENCY, EXPLORER, INVOICE_ANCHOR } from "../lib/config";
+import { DEMO_LINKS, demoLinksAvailable } from "../lib/demo";
 import { Icon } from "./Icons";
 
 const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
@@ -74,6 +75,20 @@ export function Overview() {
           </div>
         </div>
       </section>
+
+      {demoLinksAvailable() && (
+        <section aria-labelledby="try">
+          <h2 id="try" className="section-title">Try it on real invoices</h2>
+          <p className="hint" style={{ marginTop: -8, marginBottom: 14 }}>These are recorded on QoreChain testnet. Each link opens the public check and runs it against the chain.</p>
+          <div className="demo-links">
+            {DEMO_LINKS.map((d) => (
+              <a key={d.key} className="action" href={`#/verify?key=${d.key}`}>
+                <span><b>{d.label}</b><small>{d.blurb}</small></span><Icon name="chevron" size={18} />
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby="how">
         <h2 id="how" className="section-title">How an invoice travels</h2>

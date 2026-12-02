@@ -15,8 +15,12 @@ const proxy = {
   "/lcd-mainnet": rest("https://api.qore.host"),
 };
 
+/** Link previews need an absolute image URL. Set VITE_PUBLIC_URL (e.g. https://truebill.example) when building for a host. */
+const publicUrl = (process.env.VITE_PUBLIC_URL ?? "").replace(/\/+$/, "");
+const htmlVars = { name: "truebill-html-vars", transformIndexHtml: (html: string) => html.replaceAll("%PUBLIC_URL%", publicUrl) };
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), htmlVars],
   server: { port: 5173, proxy },
   preview: { proxy },
 });

@@ -203,6 +203,9 @@ ul.checks.compact .mark { width: 22px; height: 22px; font-size: .75rem; }
 .action small { color: var(--muted); font-size: .86rem; }
 .action .icon { color: var(--rc); }
 
+.demo-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.demo-links .action { --rc: var(--graphite); background: var(--card); align-items: flex-start; }
+.demo-links .action .icon { margin-top: 4px; }
 .flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .flow li { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: grid; gap: 6px; align-content: start; }
 .flow .n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--graphite); color: var(--accent-ink); font-weight: 700; font-size: .85rem; }
@@ -214,6 +217,7 @@ ul.checks.compact .mark { width: 22px; height: 22px; font-size: .75rem; }
   .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
+  .demo-links { grid-template-columns: 1fr; }
   .app { display: block; }
   .side { position: sticky; top: 0; z-index: 30; height: auto; max-height: 100vh; padding: 10px 14px; }
   .side-bar { padding: 0; }

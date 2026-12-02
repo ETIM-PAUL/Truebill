@@ -54,6 +54,19 @@ export function PublicVerify() {
     if (initialKey.current && client && configured) void lookup(initialKey.current, "");
   }, [client, configured, lookup]);
 
+  // Clicking another shared link while already on this page checks that one too.
+  useEffect(() => {
+    const on = () => {
+      const k = hashParams().get("key");
+      if (!k || !window.location.hash.startsWith("#/verify")) return;
+      setMode("id");
+      setIdInput(k);
+      void lookup(k, "");
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, [lookup]);
+
   async function checkFile(text: string) {
     setError(null);
     setFileResult(null);
@@ -115,6 +128,9 @@ export function PublicVerify() {
                   <p className="hint">The amount and customer are declared by the sender when recording. The recipient's own check compares them with the invoice itself.</p>
                   <div className="row">
                     <button className="secondary" type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); }}>{copied ? "Link copied" : "Copy a link to this result"}</button>
+                    {typeof navigator !== "undefined" && "share" in navigator && (
+                      <button className="secondary" type="button" onClick={() => { void navigator.share({ title: `${record.verdict.headline} · TrueBill`, text: record.verdict.detail, url: link }).catch(() => {}); }}>Share</button>
+                    )}
                     <a href={`${EXPLORER}/address/${record.rec.issuer}`} target="_blank" rel="noreferrer">Sender on the explorer</a>
                   </div>
                 </>

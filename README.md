@@ -146,6 +146,16 @@ Then `pnpm --filter truebill-app dev` for the web app and `pnpm --filter truebil
 The verifier calls QoreChain's `pqcVerify` precompile (0x…0a01), testnet only at the time of writing.
 <!-- ADDRESSES:END -->
 
+### Try it without a wallet
+
+Open the app's **Verify** page and paste one of these invoice keys (or open `<app-url>/#/verify?key=<key>` for a shareable link that checks itself). They are real records on QoreChain testnet.
+
+| Key | What you will see |
+| --- | --- |
+| `0xaec532e58e1fc34f2f85a2b657a9d829bfcbee64e573f8f72a45d7d372f949b9` | **Paid.** Recorded by the registered business Acme Supplies (`0x4DEb…2b8B`) and settled by the AI payer. |
+| `0x08227dc043b0e1093400209d16a02018f92aef52c4413cd443595db070f9e420` | **Recorded by "Acme Supplies" from a different address** (`0x2Eb5…8388`). A look-alike: the name is the same, the sender is not. The public page cannot see the contents, so telling this apart from the real Acme relies on comparing the address. The customer's own checks and the agent's approved-sender list catch it. |
+| `0xabababababababababababababababababababababababababababababababab` | **No such invoice.** Nothing was ever recorded under this key. |
+
 ### Live testnet run (1 December 2026)
 
 Real transactions from this repository's toolkit and agent:
