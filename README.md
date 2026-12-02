@@ -169,6 +169,25 @@ Real transactions from this repository's toolkit and agent:
 
 The ML-DSA-87 binding signatures for registering Acme, the customer and the look-alike were verified on chain by the real `pqcVerify` precompile.
 
+## Deploying (Fly.io)
+
+One Fly machine serves the app, the envelope store (on a 1 GB volume) and the REST proxy the app needs. The AI agent is **not** deployed: it holds a private key, so it runs on your own machine.
+
+```bash
+fly auth login
+scripts/fly-deploy.sh <app-name>      # creates the app and volume if missing, then deploys
+curl https://<app-name>.fly.dev/health
+```
+
+The contract addresses are the public testnet ones in `fly.toml`. After deploying, point your local agent at the public store and let the hosted app talk to it, in `agent/.env`:
+
+```
+STORE_ORIGINS=http://localhost:8787,https://<app-name>.fly.dev
+AGENT_API_ALLOW_ORIGIN=https://<app-name>.fly.dev
+```
+
+Anyone can upload ciphertext to the store, so uploads are limited per IP and the volume is capped. Invoices created on the hosted app are stored there; the three older demo invoices still point at `localhost`.
+
 ## Testing and assurance
 
 At the time of writing: 106 contract tests (unit, 512-run fuzz, invariants such as "`pay()` only ever moves funds to the registry payout of that moment"), 43 envelope, 42 verify, 8 store, 32 app, 12 deploy, 73 agent (including the real agent loop against the real contracts on a local chain), 5 pqc-spike, and six headless-Chrome end-to-end suites that also scan every network request for leaked phrases, keys or invoice text.

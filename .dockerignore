@@ -1,0 +1,19 @@
+# Keep secrets, planning docs and heavy folders out of the build context.
+**/node_modules
+**/dist
+.git
+.github
+docs
+contracts
+packages/pqc-spike
+*.md
+!README.md
+TrueBill*
+**/.env
+**/.env.*
+!**/.env.example
+# The agent and deploy packages only need their package.json for the workspace install.
+agent/*
+!agent/package.json
+deploy/*
+!deploy/package.json
