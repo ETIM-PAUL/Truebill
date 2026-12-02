@@ -1,3 +1,4 @@
+import { describePayError } from "./payError";
 import { deriveBusinessKeys, formatAmount, getEnvelope, openInvoice, parseAmount, EnvelopeError, type Invoice, type SealKeyPair } from "truebill-envelope";
 import { verifyInvoice, type ChainReader, type VerifyResult } from "truebill-verify";
 import { type Address, type Hex, type PublicClient, type WalletClient } from "viem";
@@ -213,7 +214,7 @@ export class Agent {
           item.paidAt = (d.now?.() ?? new Date()).toISOString();
           await this.record(item, { action: "PAY", reasons: ["All six checks passed; paid to the registry payout address."] }, { ...base, txHash }, "PAID", { invoice, result });
         } catch (e) {
-          await this.record(item, { action: "HOLD", reasons: [`Payment not completed: ${e instanceof Error ? e.message : String(e)}`] }, base, "HOLD", { invoice, result });
+          await this.record(item, { action: "HOLD", reasons: [`Payment not completed: ${describePayError(e)}`] }, base, "HOLD", { invoice, result });
         }
         return;
       }

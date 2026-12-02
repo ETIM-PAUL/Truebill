@@ -279,7 +279,7 @@ describe.skipIf(!have)("agent loop on a real chain", () => {
     await agent.runOnce();
     const held = entriesFor(inv.invoiceId)[0]!;
     expect(held.action).toBe("HOLD");
-    expect(held.reasons.join(" ")).toMatch(/insufficient balance/);
+    expect(held.reasons.join(" ")).toMatch(/does not have enough fUSD/);
     await send(0, token, tokenAbi, "mint", [agentAcct.address, U(10_000)]);
     const before = await bal(acmeNewPayout.address);
     await agent.runOnce();

@@ -119,7 +119,7 @@ try {
   // ------------------------------------------------- public lookup by ID (no wallet at all)
   {
     const { ctx, page, errors } = await newPage();
-    await page.goto(URL);
+    await page.goto(URL + "#/verify");
     await page.getByRole("heading", { name: "Verify an invoice" }).waitFor();
     check("the front door is the public Verify page, with no wallet needed", (await page.title()).startsWith("Verify an invoice"));
     check("Check is disabled until something is entered", await page.getByRole("button", { name: "Check", exact: true }).isDisabled());
@@ -169,7 +169,7 @@ try {
   // ------------------------------------------------- public check of an invoice FILE
   {
     const { ctx, page, errors } = await newPage();
-    await page.goto(URL);
+    await page.goto(URL + "#/verify");
     await page.getByRole("button", { name: "Check an invoice file" }).click();
     const run = async (text: string) => { await page.fill("#v-text", text); await page.getByRole("button", { name: "Check this file" }).click(); };
 
@@ -213,7 +213,7 @@ try {
   // ------------------------------------------------- fresh browser: every screen, no wallet, no console errors
   {
     const { ctx, page, errors, failedRequests } = await newPage();
-    await page.goto(URL);
+    await page.goto(URL + "#/verify");
     for (const [tab, heading] of [["Verify", "Verify an invoice"], ["Register", "Register your business"], ["New invoice", "New invoice"], ["Inbox", "Inbox"], ["Payout", "Payout settings"], ["Agent", "Agent"]] as const) {
       await page.getByRole("button", { name: tab, exact: true }).click();
       await page.getByRole("heading", { name: heading, exact: true }).waitFor({ timeout: 15000 });
@@ -231,9 +231,11 @@ try {
   // ------------------------------------------------- phone width
   {
     const { ctx, page } = await newPage({ width: 390, height: 844 });
-    await page.goto(URL);
+    await page.goto(URL + "#/verify");
     await page.getByRole("heading", { name: "Verify an invoice" }).waitFor();
+    check("phone width (390px): the sidebar collapses behind a Menu button", (await page.getByRole("button", { name: "Inbox", exact: true }).count()) === 0 || !(await page.getByRole("button", { name: "Inbox", exact: true }).isVisible()));
     for (const tab of ["Verify", "Register", "New invoice", "Inbox", "Payout", "Agent"]) {
+      await page.getByRole("button", { name: "Menu" }).click();
       await page.getByRole("button", { name: tab, exact: true }).click();
       await page.waitForTimeout(150);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

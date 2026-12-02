@@ -260,6 +260,8 @@ try {
   check("green detail: shows lines and the registry payout, not any invoice-supplied one", (await page.getByText("Logo design").count()) >= 1 && (await page.getByText(/0x3333…3333/).count()) >= 1);
   const payBtn = page.getByRole("button", { name: /^Pay 450 fUSD$/ });
   check("green detail: Pay is enabled", await payBtn.isEnabled());
+  // The fake chain must already read "paid" by the time the app re-checks after the receipt, as a real chain would.
+  state.paidKeys.add(records[0]!.key);
   await payBtn.click();
   await page.waitForFunction(() => (window as unknown as { __sent: unknown[] }).__sent.length >= 2, null, { timeout: 60000 });
   const sent = await page.evaluate(() => (window as unknown as { __sent: { to: string; data: Hex }[] }).__sent);
@@ -267,7 +269,6 @@ try {
   check("first tx: approve of EXACTLY the invoice amount to InvoiceAnchor on fUSD", sent[0]!.to.toLowerCase() === TOKEN && approve.functionName === "approve" && (approve.args![0] as string).toLowerCase() === ANCHOR && approve.args![1] === 450_000_000n);
   const pay = decodeFunctionData({ abi: invoiceAnchorAbi, data: sent[1]!.data });
   check("second tx: pay(key) on InvoiceAnchor for this invoice, with no address argument", sent[1]!.to.toLowerCase() === ANCHOR && pay.functionName === "pay" && pay.args!.length === 1 && pay.args![0] === records[0]!.key);
-  state.paidKeys.add(records[0]!.key);
   await page.getByText("Paid: Acme Supplies").waitFor({ timeout: 60000 });
   check("after payment the invoice re-verifies and shows Paid", true);
 
